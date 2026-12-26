@@ -829,6 +829,20 @@ async def test_bad_search_input(world, fake, change):
     assert world.crm.updates("s1")[-1]["status"] == "failed" and not fake.calls
 
 
+async def test_found_counts_only_those_that_can_be_reached(world, fake, monkeypatch):
+    async def fetch(client, env, query):
+        return [discover.Business(name=f"Hotel {i}", phone=phone, domain=domain, location=query.location,
+                                  category=query.term, provider="fake", external_id=f"fake:{i}")
+                for i, (phone, domain) in enumerate([("+13035550133", ""), ("", "hotel.example"), ("", ""), ("", "")])]
+    monkeypatch.setattr(fake, "fetch", fetch)
+    for wid in ("s1", "s2"):                # the second time they are all known already
+        world.crm.give(wid, "search.run", **SEARCH, max_spend=0)
+        await sync(world, 3)
+        final = world.crm.updates(wid)[-1]
+        assert (final["status"], final["found"]) == ("done", 2) and final["note"].startswith("2 more had no phone")
+    assert len({m["data"]["ref"] for m in world.crm.messages("lead.upsert")}) == 2
+
+
 async def test_the_free_map_says_at_once_what_it_does_not_know(world, fake, monkeypatch):
     asked = []
 

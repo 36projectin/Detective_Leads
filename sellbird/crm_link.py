@@ -165,10 +165,11 @@ def _round_up(amount: float) -> float:
 
 
 class _Recording:
-    """The state as discovery sees it, noting which businesses it adds."""
+    """The state as discovery sees it, noting which businesses it finds."""
 
     def __init__(self, state, work_id: str):
         self._state, self._work_id = state, work_id
+        self.ids: set[str] = set()
 
     def __getattr__(self, name):
         return getattr(self._state, name)
@@ -177,7 +178,25 @@ class _Recording:
         company_id = await self._state.add_company(company)
         await self._state.crm_write("INSERT OR IGNORE INTO crm_found (company_id, work_id) VALUES (?, ?)",
                                     (company_id, self._work_id))
+        self.ids.add(company_id)
         return company_id
+
+    async def get_company_by_domain(self, domain: str):
+        return self._known(await self._state.get_company_by_domain(domain))
+
+    async def get_company_by_external_id(self, external_id: str):
+        return self._known(await self._state.get_company_by_external_id(external_id))
+
+    def _known(self, company):
+        if company:
+            self.ids.add(company.id)
+        return company
+
+    async def unlisted(self) -> int:
+        """How many it found with no way to reach them: those never go to the CRM."""
+        published = await self._state.published_contacts()
+        return sum(r["id"] in self.ids and r["id"] not in published for r in await self._state.crm_rows(
+            "SELECT id FROM companies WHERE phone = '' AND domain = ''"))
 
 
 class CrmLink:
@@ -739,12 +758,14 @@ class CrmLink:
                 # Written before anything can be spent: a restart from here on
                 # reports it failed instead of running it again.
                 await self._report(wid, "running", estimate=estimate)
+                recording = _Recording(self.state, wid)
                 report = await discover.run_discovery(
-                    _Recording(self.state, wid), plan["config"], plan["source"], plan["queries"],
+                    recording, plan["config"], plan["source"], plan["queries"],
                     max_spend=float(data["max_spend"]))
                 if not report.queries_ran:         # it stopped before asking anyone: nothing spent
                     await self.state.crm_write("UPDATE crm_work SET paid_at = '' WHERE id = ?", (wid,))
-            found = report.new_companies + report.known_companies
+            unlisted = await recording.unlisted()
+            found = report.new_companies + report.known_companies - unlisted
             failed = report.queries_succeeded == 0
             label = discover.PROVIDERS[plan["source"]].label
             note = {
@@ -758,6 +779,8 @@ class CrmLink:
             }.get(report.stopped, "The source stopped early. See Detective Leads' log.")
             if failed and not note:
                 note = "The search failed. See Detective Leads' log."
+            if unlisted:
+                note = f"{note} {unlisted} more had no phone, email or website, so they are not in the list.".strip()
             await self._report(wid, "failed" if failed else "done", note, estimate=estimate, found=found)
         except Exception as e:
             logger.warning(f"CRM link: a search failed: {type(e).__name__}")
