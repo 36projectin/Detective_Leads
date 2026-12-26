@@ -44,6 +44,8 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
+from sellbird.about import USER_AGENT
+
 logger = logging.getLogger("sellbird.mentions")
 
 WATCH_KINDS = ("brand", "competitor", "topic")
@@ -59,7 +61,6 @@ MIN_MINUTES_BETWEEN_CHECKS = 30
 LAST_CHECK_KEY = "mentions_last_check"
 LAST_REPORT_KEY = "mentions_last_report"
 TIMEOUT = 20.0
-USER_AGENT = "sellbird-mentions/1.0 (open-source; checks a few terms a few times a day)"
 # The news index asks for no more than one request every five seconds, and
 # in practice refuses for longer than that. Requests are spaced well apart.
 NEWS_PAUSE_SECONDS = 15.0
@@ -306,7 +307,7 @@ async def check(state, config, *, env=None, allow_paid: bool = True, client=None
     try:
         for key in settings.sources:
             if key not in _FETCHERS:
-                report["problems"].append(f"{key}: not a source Sellbird knows")
+                report["problems"].append(f"{key}: not a source Detective Leads knows")
                 continue
             if not source_ready(key, env):
                 report["skipped"].append(f"{SOURCES[key]['label']}: no key")
@@ -377,7 +378,7 @@ async def add_watch(state, term: str, kind: str = "brand", *, by: str = "you") -
     if len(term) < 3:
         return {"success": False, "message": "A term to watch needs at least three characters."}
     if len(await state.get_mention_watches()) >= MAX_WATCHES:
-        return {"success": False, "message": f"{MAX_WATCHES} terms is the most Sellbird watches. Remove one first."}
+        return {"success": False, "message": f"{MAX_WATCHES} terms is the most Detective Leads watches. Remove one first."}
     watch_id = await state.add_mention_watch(term, kind, active=by != "agent", added_by=by)
     if watch_id is None:
         return {"success": False, "message": "That term is already on the list."}
@@ -408,7 +409,7 @@ async def update(state, mention_id: str, *, kind=None, note=None, reply=None, by
     if not fields:
         return {"success": False, "message": "Nothing to change."}
     await state.update_mention(mention_id, **fields)
-    return {"success": True, "message": "Saved. A reply is a draft to copy; Sellbird never posts."
+    return {"success": True, "message": "Saved. A reply is a draft to copy; Detective Leads never posts."
             if "reply" in fields else "Saved."}
 
 

@@ -114,7 +114,7 @@ async def print_inbox_list(store: MailboxStore, config, env) -> None:
         if inbox.paused_reason:
             print(f"  {'':38} {inbox.paused_reason}")
     if not inboxes.several:
-        print("\n  Add another with: sellbird inboxes connect gmail|microsoft|smtp --address ...")
+        print("\n  Add another with: detective-leads inboxes connect gmail|microsoft|smtp --address ...")
     print(f"\n  Everything sent today stays under max_daily_sends "
           f"({config.channels.email.max_daily_sends}).\n")
 
@@ -187,7 +187,7 @@ async def connect_flow(args, store: MailboxStore, secrets: SecretStore, config, 
 async def _find(store: MailboxStore, address: str) -> dict | None:
     row = await store.get_mailbox_by_address(address)
     if row is None or row.get("state") == "retired":
-        print(f"\n  No connected inbox {address.strip().lower()}. See: sellbird inboxes list\n")
+        print(f"\n  No connected inbox {address.strip().lower()}. See: detective-leads inboxes list\n")
         return None
     return row
 
@@ -197,7 +197,7 @@ async def _find_campaign(store: MailboxStore, ref: str) -> str | None:
                              (ref, ref))
     if len(rows) != 1:
         print(f"\n  {'No' if not rows else 'More than one'} campaign matches {ref!r}. "
-              "Use its id (sellbird status lists campaigns).\n")
+              "Use its id (detective-leads status lists campaigns).\n")
         return None
     return rows[0]["id"]
 

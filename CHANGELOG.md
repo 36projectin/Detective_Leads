@@ -9,6 +9,102 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Link a shop CRM.** `sellbird crm connect URL` pairs Sellbird with a separate
+  CRM. Leads, replies, meetings and email drafts go there; searches, approvals
+  and never-contact entries come back. Sellbird always makes the call, so the
+  computer it runs on is never opened to the internet. Approving from the CRM is
+  off until you say yes. See `docs/crm-link.md`. The command also answers to
+  `detective-leads`.
+
+- **The texting agent, off by default.** With `texting.agent.enabled`, Sellbird
+  sends first messages to opted-in businesses on the call list, answers their
+  replies, follows up, and saves status, notes and follow-up dates itself. It
+  sends without you only with `texting.autopilot` on too. See
+  `docs/texting.md`.
+
+- **Replies are saved to the call list.** An email reply from a company on the
+  list updates its status and notes. A STOP or plain-words opt-out by text now
+  marks the business "do not contact".
+
+- **WhatsApp through the same Twilio account.** A second message channel with
+  its own consent: a yes to texts is not a yes to WhatsApp, and STOP on either
+  revokes both. Free text goes only within 24 hours of their last message;
+  otherwise an approved template (`texting.whatsapp`). Needs a Twilio WhatsApp
+  sender and `TWILIO_WHATSAPP_NUMBER`. Existing databases gain the columns on
+  the next start.
+
+- **Texting autopilot, off by default.** `texting.autopilot` lets messages
+  Sellbird's own agent writes go without approval, under a daily limit and
+  the same link and instruction-quoting hold email autopilot uses. Drafts from
+  you, your agent or the API still wait. See `docs/texting.md`.
+
+- **Pausing sending now holds texts too.**
+
+- **What stops Sellbird writing on its own.** A message that is plainly just a
+  request to stop ("lose my number", "message mat karo") opts a number out.
+  Anything else that may be asking the same holds the whole business for you, as
+  does a complaint or a reply left to you. What autopilot approved never goes
+  over a newer reply or while any channel's replies can't be read, and they are
+  read again just before it sends. An unreadable autopilot setting counts as
+  off. An answer with a number that isn't in your product facts, or a price term
+  or promise, waits for you. A status or follow-up date you set is written over
+  only by an opt-out. A call list spreadsheet row that changed on file since the
+  spreadsheet was made is reported, not applied, unless it says "do not
+  contact". See `docs/texting.md`.
+
+- **An opt-out covers the whole business.** "Do not contact" also blocks its
+  people's phones and cancels texts queued for its numbers, and an emailed
+  opt-out is saved without a call list row. An emailed "not interested" only
+  updates the row. "I booked a time" by email is "call back", to be confirmed,
+  unless a meeting is on record.
+
+- **The call list app on your phone, over Tailscale.** `sellbird calls open
+  --phone` asks, runs `tailscale serve`, and prints a private HTTPS link that
+  works only for devices on your tailnet. The app still listens on this computer
+  only, the phone has a token of its own that `sellbird calls phone-reset`
+  replaces, and the dashboard is unchanged. Two people can use it at once: a
+  save never silently overwrites one made since you opened the business.
+
+- **A morning email of call follow-ups.** Turn on `call_reminders` and Sellbird
+  emails you, and anyone you list, what is overdue and due today, once a day. It
+  never goes to a lead, skips the Outbox and the send limit, and stops when
+  sending is paused. `sellbird calls remind` previews it. Off by default.
+
+- **Follow-ups in the call list app.** Give a lead a date and time to get back
+  to it. Overview lists what is overdue and due today, with a one-press Done,
+  and can show a browser pop-up when one comes due, while the app is open. A new
+  result clears a follow-up that has come due; "not interested" and "do not
+  contact" remove it. Existing databases gain the column on the next start.
+
+- **Open WhatsApp from the call list app.** A business with a published number
+  gets a short draft you can edit and a button that opens WhatsApp with it
+  filled in. You press send yourself: Sellbird sends nothing and never talks to
+  WhatsApp. Anyone marked "not interested" or "do not contact" gets no button.
+
+- **Businesses that publish only a phone number are kept.** `sellbird calls
+  add FILE` takes a CSV of businesses with a phone, an email or a website, and
+  keeps the page each contact came from. One already on file, by phone, website,
+  or name with area, gains the new contacts instead of a second entry.
+  `discover` matches on phone too.
+
+- **Contacts from a business's own website.** `sellbird calls read` reads up to
+  three pages of each listed business's site, where robots.txt allows, for
+  phones, emails and how it takes enquiries. A general address (info@, or the
+  business's name at Gmail) becomes someone to write to; a person's does not.
+
+- **A call list.** `sellbird calls list` writes a spreadsheet of businesses to
+  call, best first, each with a reason and its source pages. Type the outcome
+  and notes into it; the next run saves them. "Not interested" cancels waiting
+  drafts, and "do not contact" blocks the business's numbers and addresses for
+  good.
+
+- **The call list as an app.** `sellbird calls open` opens the leads in your
+  browser, named after your company and laid out for a phone too: who to call
+  next, results and notes, call-backs, and the drafts in
+  `data/exports/email-drafts.csv` to read. It listens on your computer only and
+  can't send anything. Running `sellbird calls list` later doesn't undo a result
+  saved there.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
@@ -324,7 +420,7 @@ sellbird dashboard
 ### Changed
 
 - **Contributor License Agreement.** Outside contributors now sign the
-  [Sellbird CLA](CLA.md) once, by commenting on their first pull request. They
+  Sellbird CLA once, by commenting on their first pull request. They
   keep their copyright and give Sellbird a license to use the contribution in
   any version of Sellbird, hosted included. A bot checks every pull request.
   The DCO sign-off stays.

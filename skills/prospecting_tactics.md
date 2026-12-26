@@ -1,6 +1,6 @@
 # DIY Prospecting Tactics
 
-Sellbird's playbook for finding leads without expensive tools like Apollo, ZoomInfo, or Clearbit.
+Detective Leads' playbook for finding leads without expensive tools like Apollo, ZoomInfo, or Clearbit.
 
 ---
 

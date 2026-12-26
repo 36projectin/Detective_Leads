@@ -22,7 +22,7 @@ def _no_key(monkeypatch):
 def test_the_step_starts_open_with_the_link(client):
     step = _step(client)
     assert not step["done"] and step["required"]
-    assert step["link"] == ti.AFFILIATE_URL
+    assert step["link"] == ti.SIGNUP_URL
 
 
 def test_another_service_completes_the_step(client):
@@ -75,4 +75,4 @@ def test_connect_without_a_sending_address_is_refused(client, monkeypatch):
 def test_the_step_is_optional_on_instantly(client, monkeypatch):
     monkeypatch.setattr(dash, "_current_provider", lambda: "instantly")
     step = _step(client)
-    assert not step["required"] and step["link"] == ti.AFFILIATE_URL
+    assert not step["required"] and step["link"] == ti.SIGNUP_URL

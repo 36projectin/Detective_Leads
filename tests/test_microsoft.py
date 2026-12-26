@@ -307,7 +307,7 @@ async def test_not_authorized_raises(graph):
     microsoft.TOKEN_FILE.unlink()
     p = provider(graph)
     assert not p.is_configured()
-    with pytest.raises(GraphError, match="sellbird microsoft auth"):
+    with pytest.raises(GraphError, match="detective-leads microsoft auth"):
         await p.get_replies()
 
 

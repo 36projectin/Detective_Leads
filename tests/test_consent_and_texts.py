@@ -31,17 +31,27 @@ def _config(**texting_fields):
 
 
 class FakeTwilio:
-    def __init__(self, inbound=(), fail=False):
-        self.sent, self.inbound, self.fail = [], list(inbound), fail
+    """``fail`` and ``down`` name channels that can't send or can't be read."""
 
-    async def send(self, to, body):
-        if self.fail:
+    def __init__(self, inbound=(), fail=False, down=(), connected=("sms", "whatsapp")):
+        self.sent, self.inbound, self.fail = [], list(inbound), fail
+        self.down, self.connected, self.templates = down, connected, []
+
+    def problem(self, channel):
+        return "" if channel in self.connected else f"set the {channel} number in .env"
+
+    async def send(self, to, body="", *, channel="sms", content_sid="", variables=None):
+        if self.fail is True or channel == self.fail:
             raise twilio.TwilioError("Twilio answered 400: not a mobile number")
-        self.sent.append((to, body))
+        self.sent.append((to, body) if channel == "sms" else (channel, to, body))
+        if content_sid:
+            self.templates.append((content_sid, variables))
         return {"sid": f"SM{len(self.sent)}", "status": "queued"}
 
-    async def inbound_since(self, since=None, limit=50):
-        return list(self.inbound)
+    async def inbound_since(self, since=None, limit=50, channel="sms"):
+        if channel in self.down:
+            raise twilio.TwilioError("Twilio could not be reached")
+        return [m for m in self.inbound if m.get("channel", "sms") == channel]
 
 
 @pytest.fixture
@@ -75,6 +85,22 @@ def test_phone_numbers_and_stop_words():
         assert consent.is_stop(text), text
     for text in ("don't stop", "Sure, Saturday works", "", "can you stop by at 3"):
         assert not consent.is_stop(text), text
+
+
+@pytest.mark.parametrize("written", [
+    "9876543210", "09876543210", "919876543210", "+91 98765 43210", "0091 98765 43210",
+    "+91 (0) 98765-43210", "91-98765-43210",
+])
+def test_an_indian_number_is_one_number_however_it_is_written(written):
+    assert consent.normalise_phone(written, "91") == "+919876543210"
+
+
+def test_indian_numbers_that_only_look_prefixed_or_are_incomplete():
+    # A ten-digit mobile may itself start with 91.
+    assert consent.normalise_phone("9198765432", "91") == "+919198765432"
+    assert consent.normalise_phone("0771-4012345", "91") == "+917714012345"
+    assert consent.normalise_phone("4012345", "91") == ""
+    assert consent.normalise_phone("+91 98765 4321", "91") == ""
 
 
 def test_no_stored_yes_means_no_first_text(state):

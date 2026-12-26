@@ -33,8 +33,10 @@ from urllib.parse import urlparse
 
 import httpx
 
+from sellbird.about import USER_AGENT
+from sellbird.consent import normalise_phone
 from sellbird.models import Company
-from sellbird.recommended import link as recommended_link, tag_for_url
+from sellbird.recommended import link as recommended_link
 
 logger = logging.getLogger("sellbird.collectors.discover")
 
@@ -279,10 +281,10 @@ def is_junk(domain: str, name: str = "") -> bool:
 # Listings providers search a radius, not a place name, so "Denver, CO" has to
 # become coordinates. Nominatim allows exactly this (single place lookups at
 # <=1 req/s) and forbids bulk enumeration, so every result is cached forever in
-# the settings table: a given city is looked up once, ever.
+# the settings table: a given city is looked up once, ever. It also asks for a
+# User-Agent that names the application, which ours does.
 
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
-GEOCODE_UA = "Sellbird/0.1 (open-source sales agent; github.com/ethanplusai/sellbird)"
 
 
 async def geocode_city(state, city: str, radius_km: int = 40,
@@ -302,7 +304,7 @@ async def geocode_city(state, city: str, radius_km: int = 40,
         r = await client.get(
             NOMINATIM,
             params={"q": city, "format": "json", "limit": 1},
-            headers={"User-Agent": GEOCODE_UA},
+            headers={"User-Agent": USER_AGENT},
         )
         r.raise_for_status()
         hits = r.json()
@@ -544,7 +546,7 @@ class DataForSEOListings(DiscoveryProvider):
     free_tier = "$1 signup credit; $50 minimum deposit to go live"
     signup_url = recommended_link("dataforseo")
     env_keys = ("dataforseo_login", "dataforseo_password")
-    caveat = "No email addresses. Sellbird resolves those in a later stage."
+    caveat = "No email addresses. Detective Leads resolves those in a later stage."
 
     TASK_COST = 0.012
     ITEM_COST = 0.00036
@@ -736,7 +738,7 @@ class DataForSEOMaps(DataForSEOSerp):
              "business's map position, rating, category and claimed status, "
              "including businesses with no website at all.")
     cost_note = "$0.002 per search of up to 100 results (Live)"
-    caveat = ("Map rank depends heavily on where the searcher stands; Sellbird "
+    caveat = ("Map rank depends heavily on where the searcher stands; Detective Leads "
               "searches from the city centre at city zoom. Treat it as 'when we "
               "searched from downtown', not an absolute position.")
 
@@ -873,7 +875,7 @@ class TinyFish(DiscoveryProvider):
     free_tier = "free with a key, no card: 30 searches a minute, 500 an hour"
     signup_url = "https://agent.tinyfish.ai/api-keys"
     env_keys = ("tinyfish_api_key",)
-    caveat = ("Needs TINYFISH_API_KEY in .env. Sellbird paces itself to 30 searches "
+    caveat = ("Needs TINYFISH_API_KEY in .env. Detective Leads paces itself to 30 searches "
               "a minute; a depth-30 phrase is 3 searches, so about 160 phrases an "
               "hour fit in the 500. No SERP_RANK: use Serper or DataForSEO SERP "
               "for rank signals.")
@@ -1168,8 +1170,7 @@ class OpenStreetMap(DiscoveryProvider):
         # out readily under load. Walk the mirrors, then RAISE: returning []
         # would make a throttled run look exactly like a market with no
         # businesses in it.
-        headers = {"User-Agent": "Sellbird/0.1 (open-source sales agent; "
-                                 "github.com/ethanplusai/sellbird)"}
+        headers = {"User-Agent": USER_AGENT}
         r = None
         for i, endpoint in enumerate(self.ENDPOINTS):
             if i:
@@ -1776,7 +1777,7 @@ async def run_discovery(
     if not confirmed:
         report.errors.append(
             "no signals confirmed. Confirm signals first (dashboard → Signals, "
-            "or `sellbird signals --confirm free`) or discovery has nothing to record")
+            "or `detective-leads signals --confirm free`) or discovery has nothing to record")
         report.stopped = "no confirmed signals"
         return report
 
@@ -1858,7 +1859,8 @@ async def run_discovery(
                     first = ident not in seen
                     if first:
                         seen.add(ident)
-                        company_id, is_new = await _upsert(state, biz, query)
+                        company_id, is_new = await _upsert(
+                            state, biz, query, config.texting.default_country_code)
                         if is_new:
                             report.new_companies += 1
                         else:
@@ -1930,7 +1932,8 @@ async def run_discovery(
     return report
 
 
-async def _upsert(state, biz: Business, query: DiscoveryQuery) -> tuple[str, bool]:
+async def _upsert(state, biz: Business, query: DiscoveryQuery,
+                  country: str = "1") -> tuple[str, bool]:
     """Record the business, returning (id, was_new)."""
     # Look before inserting, so "already knew this one" is a fact we report
     # rather than something inferred from an insert's return value.
@@ -1940,8 +1943,17 @@ async def _upsert(state, biz: Business, query: DiscoveryQuery) -> tuple[str, boo
     for external in (biz.external_id, *biz.alt_ids):
         if existing is None and external:
             existing = await state.get_company_by_external_id(external)
-    if existing:
-        return existing.id, False
+    phone = normalise_phone(biz.phone, country)
+    known = existing.id if existing else await state.match_company(
+        [phone] if phone else [],
+        # Two websites are two businesses, even under one name.
+        **({} if biz.domain else {"name": biz.name, "area": biz.location or query.location}))
+    if known:
+        if biz.domain and not existing:
+            await state.set_company_website(known, biz.domain, biz.website)
+        if phone:
+            await state.add_company_contact(known, "phone", phone, biz.source_url)
+        return known, False
 
     company = Company(
         name=biz.name,
@@ -1954,7 +1966,10 @@ async def _upsert(state, biz: Business, query: DiscoveryQuery) -> tuple[str, boo
         source_url=biz.source_url,
         external_id=biz.external_id,
     )
-    return await state.add_company(company), True
+    company_id = await state.add_company(company)
+    if phone:
+        await state.add_company_contact(company_id, "phone", phone, biz.source_url)
+    return company_id, True
 
 
 RANK_FIELDS = ("rank", "local_pack_rank", "maps_rank")
@@ -2030,7 +2045,7 @@ def provider_menu(env: dict | None = None) -> list[dict]:
         {
             "key": p.key, "label": p.label, "kind": p.kind, "blurb": p.blurb,
             "cost_note": p.cost_note, "free_tier": p.free_tier,
-            "signup_url": p.signup_url, "signup_tag": tag_for_url(p.signup_url), "caveat": p.caveat,
+            "signup_url": p.signup_url, "caveat": p.caveat,
             "env_keys": [k.upper() for k in p.env_keys],
             "configured": p.configured(env),
             "needs_key": bool(p.env_keys),

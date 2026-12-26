@@ -240,7 +240,7 @@ def test_sellbird_precleared_key_is_a_command(monkeypatch):
 def test_the_keyless_hold_points_to_the_command():
     message = precleared.hold_message({"kind": "keyless_limit", "waiting": 3})
 
-    assert "sellbird precleared-key" in message["detail"]
+    assert "detective-leads precleared-key" in message["detail"]
     assert "100 a day for the first 14 days, then 25" in message["detail"]
     assert "PRECLEARED_API_KEY" in message["detail"]
     assert message["url"] == precleared.GET_KEY_URL
@@ -254,7 +254,7 @@ async def test_the_keyless_limit_reason_names_the_command():
         get_setting=_none, set_setting=_none))
 
     assert result.held and result.hold_kind == "keyless_limit"
-    assert "`sellbird precleared-key`" in result.reason
+    assert "`detective-leads precleared-key`" in result.reason
     assert "precleared.dev/get-key" in result.reason
 
 

@@ -599,7 +599,7 @@ class Sender:
         if paused:
             logger.warning(
                 f"Sender: SENDING PAUSED ({paused}). Resume from the dashboard "
-                "or `sellbird sending resume` once the cause is fixed."
+                "or `detective-leads sending resume` once the cause is fixed."
             )
             return
 
@@ -900,7 +900,7 @@ class Sender:
             return
         if inboxes is not None and not inboxes.sendable():
             logger.warning("Sender: no inbox can send right now (each is paused or not "
-                           "connected) — outbox is holding. See `sellbird inboxes list`.")
+                           "connected) — outbox is holding. See `detective-leads inboxes list`.")
             return
         # Every email carries the configured logo, or none goes out: a
         # broken logo holds approved email rather than failing it.
@@ -1288,14 +1288,14 @@ class Sender:
                 await clear_hold(self.state)
         if held_cold and inboxes is not None:
             logger.info(f"Sender: {held_cold} cold email(s) wait for their inbox's daily cap. "
-                        "Replies still go out. See `sellbird inboxes list`.")
+                        "Replies still go out. See `detective-leads inboxes list`.")
         elif held_cold:
             warmup = getattr(self.config.channels.email, "warmup", None)
             days = warmup.days_in() if warmup is not None else None
             if days is not None and cold_cap < max_daily:
                 logger.info(
                     f"Sender: warmup day {days}: {held_cold} cold email(s) wait; today's "
-                    f"cold cap is {cold_cap}. Replies still go out. See `sellbird warmup`.")
+                    f"cold cap is {cold_cap}. Replies still go out. See `detective-leads warmup`.")
             else:
                 logger.info(f"Sender: cold email cap reached for today ({cold_cap}).")
         if sent_cold:

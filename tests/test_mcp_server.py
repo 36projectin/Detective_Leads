@@ -91,7 +91,7 @@ async def test_no_dashboard_file_means_not_running(core):
     client, transport, data = core
     (data / dashboard_instance.INFO_NAME).unlink()
     out = await _call(_server(client), "today")
-    assert out["ok"] is False and "sellbird dashboard" in out["message"]
+    assert out["ok"] is False and "detective-leads dashboard" in out["message"]
     assert transport.requests == []
 
 

@@ -77,6 +77,7 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
+from sellbird.about import USER_AGENT
 from sellbird.config import PRECLEARED_SENDER_COUNTRIES, normalize_prospect_country
 from sellbird.send_window import icp_country
 
@@ -85,7 +86,6 @@ logger = logging.getLogger("sellbird.precleared")
 API_URL = "https://precleared.dev/api/v1/check"
 # Where a free key is made for an email address (create_free_key).
 KEYS_URL = "https://precleared.dev/api/v1/keys"
-USER_AGENT = "sellbird (+https://github.com/ethanplusai/sellbird)"
 # Precleared answers within 25 seconds (with verdict "unknown" if a register
 # lookup is slow), so the read timeout sits just above that.
 TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
@@ -120,7 +120,7 @@ MAX_RECIPIENT_NAME = 120
 BUY_URL = "https://precleared.dev/buy"
 GET_KEY_URL = "https://precleared.dev/get-key"
 # Sent as the key's use, so Precleared knows the key is for Sellbird.
-KEY_USE_CASE = "Sellbird: cold-email check before the first email"
+KEY_USE_CASE = "Detective Leads: cold-email check before the first email"
 # A free-key request is one quick call; setup waits for it.
 KEY_TIMEOUT = httpx.Timeout(20.0)
 MAX_BUY_URL = 2048
@@ -451,7 +451,7 @@ class PreclearedClient:
                 allowed=False, held=True, pause_checks=True,
                 hold_kind="keyless_limit", fix_url=GET_KEY_URL,
                 reason="Precleared daily allowance used up; add PRECLEARED_API_KEY "
-                       "(`sellbird precleared-key` gets a free one, or "
+                       "(`detective-leads precleared-key` gets a free one, or "
                        "https://precleared.dev/get-key) or wait until tomorrow",
             )
         if resp.status_code == 402:
@@ -837,8 +837,8 @@ def hold_message(hold: dict) -> dict:
             "tone": "warn", "url": url or GET_KEY_URL, "url_label": "Get a free key",
             "title": "Precleared's free checks for today are used up",
             "detail": (f"{emails}. Without a key, Precleared allows 10 checks a day. "
-                       "A free key gives Sellbird its own allowance: 100 a day for the first 14 days, "
-                       "then 25. Run `sellbird precleared-key` to get one with just your email "
+                       "A free key gives Detective Leads its own allowance: 100 a day for the first 14 days, "
+                       "then 25. Run `detective-leads precleared-key` to get one with just your email "
                        f"address, or get one at {url or GET_KEY_URL} and put it in .env as "
                        "PRECLEARED_API_KEY. Otherwise the waiting emails go out after the "
                        f"checks reset at midnight UK time. {replies}"),
@@ -864,14 +864,14 @@ def hold_message(hold: dict) -> dict:
     if kind == "rate_limited":
         return {
             "tone": "warn", "url": "", "url_label": "",
-            "title": "Precleared is limiting how fast Sellbird can check",
+            "title": "Precleared is limiting how fast Detective Leads can check",
             "detail": (f"{emails}. Precleared allows a set number of checks a minute, "
-                       f"and Sellbird asks again next cycle. {replies}"),
+                       f"and Detective Leads asks again next cycle. {replies}"),
         }
     reason = _text(_clean(_text(hold.get("reason")))) or "no answer"
     return {
         "tone": "warn", "url": "", "url_label": "",
         "title": "Precleared can't be reached right now",
-        "detail": (f"{emails} until it answers ({reason}). Sellbird asks again every "
+        "detail": (f"{emails} until it answers ({reason}). Detective Leads asks again every "
                    f"cycle. {replies}"),
     }

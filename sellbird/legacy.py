@@ -69,7 +69,7 @@ def migrate_files(root: Path = PROJECT_ROOT) -> list[str]:
     pid = _old_process_running(root)
     if pid:
         return [f"Harvey is still running here (process {pid}). Stop it, then run "
-                f"Sellbird again to move its files over."]
+                f"Detective Leads again to move its files over."]
     notes = []
     for old, new in pending:
         # Forward slashes on every OS, so the notes read the same as the docs.
@@ -99,7 +99,7 @@ def migrate_files(root: Path = PROJECT_ROOT) -> list[str]:
 def _leave_welcome(root: Path) -> None:
     try:
         (root / WELCOME).parent.mkdir(parents=True, exist_ok=True)
-        (root / WELCOME).write_text("Harvey's files moved to Sellbird's names. "
+        (root / WELCOME).write_text("Harvey's files moved to their new names. "
                                     "The dashboard says so once, then deletes this.\n",
                                     encoding="utf-8")
     except OSError:

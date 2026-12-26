@@ -1,6 +1,8 @@
 Sellbird (formerly Harvey)
 Copyright (C) 2026 Voyage Studios LLC, doing business as Sellbird, and the Sellbird contributors
 
+Detective Leads is based on Sellbird (formerly Harvey), changed by 36 Project since 23 December 2026.
+
 Starting with version 0.4.0, Sellbird is licensed under the GNU Affero
 General Public License, version 3 only (AGPL-3.0-only). The full text is in
 the LICENSE file.
@@ -9,6 +11,12 @@ Versions up to and including 0.3.x were released as Harvey under the MIT
 License. Those releases, and the code and contributions they contain, remain
 available under the MIT License. As that license requires, its notice is kept
 below and applies to that earlier code.
+
+Fonts in sellbird/call_web/fonts: Courier Prime (Copyright 2015 The Courier
+Prime Project Authors) and Geist (Copyright 2024 The Geist Project Authors)
+are under the SIL Open Font License 1.1, https://openfontlicense.org. Special
+Elite (Copyright Astigmatic) is under the Apache License 2.0,
+https://www.apache.org/licenses/LICENSE-2.0.
 
 --------------------------------------------------------------------------------
 

@@ -25,7 +25,7 @@ def _check_python_version():
 
     have = f"{sys.version_info.major}.{sys.version_info.minor}"
     want = f"{MIN_PYTHON[0]}.{MIN_PYTHON[1]}"
-    print(f"\n  Sellbird needs Python {want} or newer. This is Python {have}.")
+    print(f"\n  Detective Leads needs Python {want} or newer. This is Python {have}.")
     print(f"  ({sys.executable})\n")
     print("  On macOS, `python3` is usually the system 3.9, so a venv built")
     print("  with it is 3.9 too. Build the venv from a newer Python instead:\n")
@@ -39,7 +39,7 @@ def _check_python_version():
 def cmd_install(args):
     """Install all dependencies including Playwright browsers."""
     _check_python_version()
-    print("\n  Installing Sellbird dependencies...\n")
+    print("\n  Installing Detective Leads dependencies...\n")
 
     # An installed app (pipx, pip) already has its packages; only a checkout
     # installs them, from the checkout (not the home folder).
@@ -80,7 +80,7 @@ def cmd_install(args):
 
     if checkout:
         _ensure_importable(str(PACKAGE_ROOT))
-    print("  Sellbird is installed. Run 'sellbird setup' next.\n")
+    print("  Detective Leads is installed. Run 'detective-leads setup' next.\n")
 
 
 def _ensure_importable(project_root: str):
@@ -118,7 +118,7 @@ def _ensure_importable(project_root: str):
         print(f"  Could not apply import fix: {e}")
 
     print("\n  Warning: 'import sellbird' fails outside the project directory.")
-    print("  Run sellbird commands from the project root, or reinstall with:")
+    print("  Run detective-leads commands from the project root, or reinstall with:")
     print("    pip install -e . --config-settings editable_mode=compat\n")
 
 
@@ -184,7 +184,7 @@ def cmd_mcp(args):
                                          print_only=args.print_config, yes=args.yes))
     if getattr(args, "print_config", False) or getattr(args, "yes", False):
         print("  --print and --yes go with install or uninstall, "
-              "e.g. sellbird mcp install --print", file=sys.stderr)
+              "e.g. detective-leads mcp install --print", file=sys.stderr)
         sys.exit(2)
     from sellbird.mcp_server import run_stdio
 
@@ -226,7 +226,7 @@ def cmd_status(args):
         await state.init_db()
         summary = await state.get_state_summary()
 
-        print("\n  Sellbird Pipeline Status")
+        print("\n  Detective Leads Pipeline Status")
         print("  " + "=" * 40)
         by_status = summary.get("prospects") or {}
         total = sum(by_status.values())
@@ -237,11 +237,11 @@ def cmd_status(args):
         write_failed = (summary.get("prospects") or {}).get("write_failed", 0)
         if write_failed:
             print(f"  Couldn't write for:   {write_failed} (the model's drafts kept coming back "
-                  "unusable; `sellbird retry-writes` tries again)")
+                  "unusable; `detective-leads retry-writes` tries again)")
         no_tip = (summary.get("prospects") or {}).get("no_tip", 0)
         if no_tip:
             print(f"  Nothing to write about: {no_tip} (writer.require_tip skipped them; "
-                  "`sellbird retry-writes --no-tip` tries again once more is known)")
+                  "`detective-leads retry-writes --no-tip` tries again once more is known)")
         print(f"  Draft campaigns:      {summary['draft_campaigns']}")
         print(f"  Active campaigns:     {summary['active_campaigns']}")
         print(f"  Open conversations:   {summary['open_conversations']}")
@@ -263,11 +263,11 @@ def cmd_status(args):
         if backlog:
             print("  Prospecting:          PAUSED")
             print(textwrap.fill(backlog, width=72, initial_indent="                        ",
-                                subsequent_indent="                        "))
+                                subsequent_indent="                        ", break_on_hyphens=False))
         if notice:
             print("  Sending:              HELD")
             print(textwrap.fill(notice, width=72, initial_indent="                        ",
-                                subsequent_indent="                        "))
+                                subsequent_indent="                        ", break_on_hyphens=False))
         from sellbird.agents.writer import EMAIL_RULES_PROBLEM_KEY
         rules_problem = await state.get_setting(EMAIL_RULES_PROBLEM_KEY)
         if rules_problem:
@@ -279,7 +279,7 @@ def cmd_status(args):
             title, detail = held_message(hold, waiting=waiting)
             print(f"  Sending:              NOT SENDING ({title.split(': ', 1)[-1]})")
             print(textwrap.fill(detail, width=72, initial_indent="                        ",
-                                subsequent_indent="                        "))
+                                subsequent_indent="                        ", break_on_hyphens=False))
         from sellbird.integrations.precleared import current_hold, hold_message
         precleared_hold = await current_hold(state, loaded)
         if precleared_hold:
@@ -287,11 +287,11 @@ def cmd_status(args):
             print(f"  Precleared:           HOLDING COLD EMAIL since {precleared_hold.get('since', '?')}")
             print(textwrap.fill(f"{message['title']}. {message['detail']}", width=72,
                                 initial_indent="                        ",
-                                subsequent_indent="                        "))
+                                subsequent_indent="                        ", break_on_hyphens=False))
         if address_notice:
             print("  Postal address:       MISSING")
             print(textwrap.fill(address_notice, width=72, initial_indent="                        ",
-                                subsequent_indent="                        "))
+                                subsequent_indent="                        ", break_on_hyphens=False))
         from sellbird.brain import BRAIN_STATUS_KEY, Brain, active_brain_status
         from sellbird.config import ConfigError, load_brain_config
         try:
@@ -435,7 +435,7 @@ def cmd_companies(args):
     from sellbird.state import DB_PATH
 
     if not DB_PATH.exists():
-        print("\n  No database yet: run 'sellbird discover' or 'sellbird run' first.\n")
+        print("\n  No database yet: run 'detective-leads discover' or 'detective-leads run' first.\n")
         return
     rows = asyncio.run(build_register(sqlite_query(DB_PATH), load_config()))
     out = Path(args.out) if args.out else (
@@ -447,6 +447,145 @@ def cmd_companies(args):
     for status, n in Counter(r["status"] for r in rows).most_common():
         print(f"    {status:<18} {n}")
     print()
+
+
+def _dnc_or_exit(config) -> list[str]:
+    from sellbird.config import ConfigError, live_do_not_contact
+
+    try:
+        return live_do_not_contact(config)
+    except ConfigError as e:
+        print(f"\n  {e}\n")
+        sys.exit(1)
+
+
+def cmd_calls(args):
+    """Businesses to call or write to. Contacts nobody."""
+    from sellbird import local_leads
+    from sellbird.config import load_config
+    from sellbird.state import StateManager
+    from sellbird.textio import read_user_text
+
+    config = load_config()
+
+    def say(problems):
+        for line in problems:
+            print(f"  {line}")
+
+    async def _add(path: Path):
+        rows, problems = local_leads.read_rows(
+            read_user_text(path), config.texting.default_country_code)
+        say(problems)
+        state = StateManager()
+        await state.init_db()
+        counts = await local_leads.add(state, rows, _dnc_or_exit(config))
+        print(f"\n  Added {counts['added']}, already here {counts['known']}, "
+              f"never to be contacted {counts['never_contact']}.\n")
+
+    async def _read():
+        from sellbird.config import load_env
+        from sellbird.integrations.email_finder import verify_published_address
+        from sellbird.public_http import public_http_client
+        from sellbird.site_contacts import USER_AGENT, read_sites
+
+        state, env = StateManager(), load_env()
+        await state.init_db()
+
+        async def check(email: str) -> str:
+            return await verify_published_address(email, env)
+
+        async with public_http_client(timeout=20, headers={"User-Agent": USER_AGENT}) as client:
+            read, problems = await read_sites(
+                state, client, config.texting.default_country_code, check, only_new=not args.again)
+        say(problems)
+        print(f"\n  Read {read} websites.\n")
+
+    async def _list(out: Path):
+        from sellbird import call_list
+
+        state = StateManager()
+        await state.init_db()
+        if out.is_file():
+            # Outcomes typed into the last list are saved before it is replaced.
+            changed, problems = await call_list.record(state, read_user_text(out),
+                                                       call_list.country_code(config))
+            say(problems)
+            if problems:
+                print(f"\n  Saved {changed} outcomes. Fix the rows above in {out}, then run this again; "
+                      "it was not replaced.\n")
+                sys.exit(1)
+            print(f"\n  Saved {changed} outcomes from the last list.")
+        ready, incomplete = await call_list.build(state, config, _dnc_or_exit(config))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        # utf-8-sig so spreadsheet apps open non-ASCII names correctly.
+        out.write_text(call_list.to_csv(ready + incomplete if args.all else ready), encoding="utf-8-sig")
+        print(f"\n  {len(ready)} businesses → {out}")
+        print(f"  {len(incomplete)} more are missing something"
+              + ("." if args.all else "; --all lists them too.") + "\n")
+
+    async def _remind():
+        from sellbird import call_reminders
+        from sellbird.config import load_env
+
+        state = StateManager()
+        await state.init_db()
+        _dnc_or_exit(config)
+        message = call_reminders.compose(await call_reminders.due(state, config), config)
+        if message is None:
+            print("\n  Nothing is overdue or due today, so there is no email.\n")
+            return
+        to = ", ".join(config.call_reminders.to) or "the connected mailbox's own address"
+        print(f"\nTo: {to}\nSubject: {message[0]}\n\n{message[1]}")
+        if not args.send:
+            print("  Preview only, nothing was sent. Add --send to send it now.\n")
+            return
+        provider, why = call_reminders.mailbox(config, load_env())
+        if provider is not None and await state.get_setting("sending_paused"):
+            why = "sending is paused ('detective-leads sending resume')."
+        addresses = [] if why else await call_reminders.recipients(config, provider)
+        outcomes = [await call_reminders.send(state, provider, a, *message) for a in addresses]
+        if not outcomes:
+            print(f"  Not sent: {why or 'the mailbox address could not be read.'}\n")
+            sys.exit(1)
+        print(f"  Sent {outcomes.count('sent')} of {len(outcomes)}.\n")
+        if outcomes.count("sent") != len(outcomes):
+            sys.exit(1)
+
+    if args.calls_action == "remind":
+        asyncio.run(_remind())
+        return
+    if args.calls_action == "list":
+        from sellbird.paths import PROJECT_ROOT
+
+        asyncio.run(_list(Path(args.out).expanduser() if args.out
+                          else PROJECT_ROOT / "data" / "exports" / "call-list.csv"))
+        return
+    if args.calls_action == "read":
+        asyncio.run(_read())
+        return
+    if args.calls_action == "phone-reset":
+        from sellbird import call_app
+
+        sys.exit(call_app.reset_phone())
+    if args.calls_action == "open":
+        from sellbird import call_app
+        from sellbird.dashboard_auth import TokenError
+
+        if args.phone:
+            sys.exit(call_app.open_phone(args.port))
+        try:
+            url = call_app.link(args.port)
+        except TokenError as e:
+            print(f"\n  Not started: {e}\n")
+            sys.exit(2)
+        print(f"\n  Open this private link:\n\n    {url}\n\n  Press Ctrl+C to stop.\n", flush=True)
+        asyncio.run(call_app.serve(args.port))
+        return
+    path = Path(args.file).expanduser()
+    if not path.is_file():
+        print(f"\n  No such file: {path}\n")
+        sys.exit(1)
+    asyncio.run(_add(path))
 
 
 def cmd_export(args):
@@ -480,7 +619,7 @@ def cmd_export(args):
         print(f"\n  Exported {count} prospect(s) to {args.out}  ({scope})")
         if count == 0 and not args.all:
             print("  Tip: no deliverable emails yet? Add a REOON_API_KEY to .env so")
-            print("  Sellbird can verify addresses, or use --all for the raw list.\n")
+            print("  Detective Leads can verify addresses, or use --all for the raw list.\n")
         else:
             print("  The CSV imports directly into Instantly, Smartlead, or any sequencer.\n")
 
@@ -544,7 +683,7 @@ def cmd_outbox(args):
             print(f"\n  Approved {n} email(s). They'll send on schedule.")
             held = await state.count_held_for_review()
             if held:
-                print(f"  {held} email(s) Sellbird held for review were left out: read each one,")
+                print(f"  {held} email(s) Detective Leads held for review were left out: read each one,")
                 print("  then approve it with --approve <id>.")
             print()
             return
@@ -560,7 +699,7 @@ def cmd_outbox(args):
         paused = await state.get_setting("sending_paused")
         if paused:
             print(f"\n  ⚠ SENDING PAUSED: {paused}")
-            print("  Resume with: sellbird sending resume")
+            print("  Resume with: detective-leads sending resume")
 
         pending = await state.get_outbox(status="pending_review", limit=50)
         approved = await state.get_outbox(status="approved", limit=10)
@@ -575,8 +714,8 @@ def cmd_outbox(args):
             for line in body_preview.splitlines():
                 print(f"    {line}")
         if pending:
-            print("\n  Approve: sellbird outbox --approve <id>   |   all: sellbird outbox --approve-all")
-            print("  Reject:  sellbird outbox --reject <id>\n")
+            print("\n  Approve: detective-leads outbox --approve <id>   |   all: detective-leads outbox --approve-all")
+            print("  Reject:  detective-leads outbox --reject <id>\n")
         else:
             print("  Nothing awaiting review.\n")
 
@@ -608,7 +747,7 @@ def cmd_profile(args):
         companies, observations, _ = await run_profile_stage(
             state, limit=args.limit, stale_days=args.stale_days, config=config)
         print(f"  Read {companies} sites → {observations} observations (free)")
-        print("\n  See what turned up: sellbird dashboard → Signals\n")
+        print("\n  See what turned up: detective-leads dashboard → Signals\n")
 
     asyncio.run(_profile())
 
@@ -632,16 +771,15 @@ def cmd_discover(args):
                 print(f"    Cost: {m['cost_note']}")
                 print(f"    Free: {m['free_tier']}")
                 if m["env_keys"]:
-                    print(f"    Needs: {', '.join(m['env_keys'])} in .env. Sign up: {m['signup_url']}"
-                          + (f" {m['signup_tag']}" if m.get("signup_tag") else ""))
+                    print(f"    Needs: {', '.join(m['env_keys'])} in .env. Sign up: {m['signup_url']}")
                 if m["caveat"]:
                     print(f"    Note: {m['caveat']}")
-            print("\n  Run one with: sellbird discover --provider <key> --estimate\n")
+            print("\n  Run one with: detective-leads discover --provider <key> --estimate\n")
             return
 
         if args.provider not in PROVIDERS:
             print(f"\n  Unknown provider {args.provider!r}. "
-                  f"See: sellbird discover --providers\n")
+                  f"See: detective-leads discover --providers\n")
             return
 
         # Fail before collection; estimates need no credentials.
@@ -658,7 +796,7 @@ def cmd_discover(args):
             print(f"  Missing or empty: {names}")
             print("  Put a real value in .env (template placeholders don't"
                   " count), then retry.")
-            print("  All providers and their keys: sellbird discover --providers")
+            print("  All providers and their keys: detective-leads discover --providers")
             print("  " + "!" * 68 + "\n")
             raise SystemExit(1)
 
@@ -734,7 +872,7 @@ def cmd_discover(args):
             print("  " + "=" * 68 + "\n")
             raise SystemExit(1)
 
-        print("\n  Next: sellbird dashboard → Signals → cohort builder\n")
+        print("\n  Next: detective-leads dashboard → Signals → cohort builder\n")
 
     asyncio.run(_discover())
 
@@ -793,9 +931,9 @@ def cmd_signals(args):
             print(f"          {r['cost_note']}")
 
         if by_status["proposed"]:
-            print("\n  Confirm with: sellbird signals --confirm CODE[,CODE...]")
-            print("  Everything free: sellbird signals --confirm free")
-            print("  Details and descriptions: sellbird dashboard → Signals\n")
+            print("\n  Confirm with: detective-leads signals --confirm CODE[,CODE...]")
+            print("  Everything free: detective-leads signals --confirm free")
+            print("  Details and descriptions: detective-leads dashboard → Signals\n")
         else:
             print("")
 
@@ -852,10 +990,10 @@ def cmd_warmup(args):
     domain = (args.domain or sender.rpartition("@")[2]).strip().lower().rstrip(".")
     if not args.domain and domain == "yourcompany.com":     # the template's placeholder, not yours
         print("\n  No sending address set yet (persona.email is still the example)."
-              "\n  Run 'sellbird setup', or pass your domain: sellbird warmup yourdomain.com\n")
+              "\n  Run 'detective-leads setup', or pass your domain: detective-leads warmup yourdomain.com\n")
         raise SystemExit(1)
     if not d.DOMAIN_RE.match(domain):
-        print("\n  No valid sending domain found. Pass one: sellbird warmup yourdomain.com\n")
+        print("\n  No valid sending domain found. Pass one: detective-leads warmup yourdomain.com\n")
         raise SystemExit(1)
 
     async def _history():
@@ -902,7 +1040,7 @@ def cmd_warmup(args):
     print("      it shows Gmail's spam rate and domain reputation once you send volume.")
     print("    - Inbox placement: send one email to a seed test (mail-tester.com is free)")
     print("      and aim for 9/10+. TrulyInbox shows the warmup inbox rate, and with it")
-    print("      connected (sellbird trulyinbox connect) Sellbird reads it into this report.")
+    print("      connected (detective-leads trulyinbox connect) Detective Leads reads it into this report.")
     print("      Wait for ~95%+ inbox for a week before relying on cold sends.\n")
     if failed or unknown:
         raise SystemExit(1)
@@ -949,11 +1087,11 @@ def cmd_trulyinbox(args):
         await state.init_db()
         if args.trulyinbox_action == "other":
             await ti.set_choice(state, "other")
-            print("\n  Noted: you use another warmup service. Sellbird won't ask about "
+            print("\n  Noted: you use another warmup service. Detective Leads won't ask about "
                   "TrulyInbox again.\n")
             return 0
         if args.trulyinbox_action == "connect":
-            print(f"\n  Connect TrulyInbox. Don't have it yet? {ti.AFFILIATE_URL} {ti.AFFILIATE_TAG}")
+            print(f"\n  Connect TrulyInbox. Don't have it yet? {ti.SIGNUP_URL}")
             print("  You need Starter or higher. In TrulyInbox, open Settings > API keys and")
             print("  create a workspace key with accounts:read, warmup:read, analytics:read")
             print("  and workspace:read.\n")
@@ -979,7 +1117,7 @@ def cmd_trulyinbox(args):
             try:
                 _write_env_file(updates)
             except OSError as e:
-                print(f"\n  The key works, but Sellbird couldn't save it to .env: {e}\n")
+                print(f"\n  The key works, but Detective Leads couldn't save it to .env: {e}\n")
                 return 1
             await ti.set_choice(state, "connected")
             print("\n  Connected. " + d.check_warmup_service(health, warmup).detail + "\n")
@@ -1014,7 +1152,7 @@ def cmd_precleared_key(args):
     load_dotenv(PROJECT_ROOT / ".env")
     if (_read_env_file().get("PRECLEARED_API_KEY", "").strip("'\" ")
             or os.getenv("PRECLEARED_API_KEY", "").strip()):
-        print("\n  You already have a Precleared key (PRECLEARED_API_KEY), so Sellbird kept it.")
+        print("\n  You already have a Precleared key (PRECLEARED_API_KEY), so Detective Leads kept it.")
         print("  To get a new one, delete that line from .env and run this again.\n")
         raise SystemExit(0)
 
@@ -1029,7 +1167,7 @@ def cmd_precleared_key(args):
 
     email = (args.email or "").strip()
     if not email:
-        print("\n  Sellbird can get you a free Precleared key: 100 checks a day for the")
+        print("\n  Detective Leads can get you a free Precleared key: 100 checks a day for the")
         print("  first 14 days, then 25 a day. Precleared receives your email address")
         print("  to make the key (privacy: https://precleared.dev/privacy).")
         try:
@@ -1049,15 +1187,15 @@ def cmd_precleared_key(args):
     try:
         _write_env_file({"PRECLEARED_API_KEY": result.key})
     except OSError as e:
-        print(f"\n  Precleared made the key, but Sellbird couldn't save it to .env ({e}).")
+        print(f"\n  Precleared made the key, but Detective Leads couldn't save it to .env ({e}).")
         print(f"  Fix that and run this again, or get a key at {GET_KEY_URL}.\n")
         raise SystemExit(1)
     print("\n  Done: your free Precleared key is saved in .env as PRECLEARED_API_KEY.")
-    print("  It gives Sellbird 100 checks a day for 14 days, then 25 a day.")
+    print("  It gives Detective Leads 100 checks a day for 14 days, then 25 a day.")
     if enabled is False:
-        print("  The check itself is off: turn it on with `sellbird setup` or set")
+        print("  The check itself is off: turn it on with `detective-leads setup` or set")
         print("  compliance.precleared.enabled: true in your config.")
-    print("  If Sellbird is running, restart it so it uses the key.\n")
+    print("  If Detective Leads is running, restart it so it uses the key.\n")
     raise SystemExit(0)
 
 
@@ -1082,6 +1220,138 @@ def cmd_sending(args):
     asyncio.run(_run())
 
 
+def cmd_crm(args):
+    """Link a shop CRM: connect, status, sync, disconnect (docs/crm-link.md)."""
+    import getpass
+
+    from sellbird import crm_link
+    from sellbird.config import (
+        _find_config_file, clean_crm_url, load_config, save_crm_settings,
+    )
+    from sellbird.dashboard import ENV_FILE, _write_env_file
+    from sellbird.pidfile import loop_lock_held
+    from sellbird.state import StateManager
+
+    async def _run() -> int:
+        state = StateManager()
+        await state.init_db()
+        link = crm_link.CrmLink(state, env_file=ENV_FILE)
+        path = _find_config_file()
+
+        if args.crm_action == "connect":
+            try:
+                url = clean_crm_url(args.url)
+                if not url:
+                    raise ValueError("give the CRM's address")
+            except ValueError as e:
+                print(f"\n  {e}\n")
+                return 1
+            # Connecting sends every lead and the whole never-contact list, so
+            # one shop's must not reach another's CRM by a slip.
+            before = await state.get_setting(crm_link.CONNECTED_TO)
+            if before and before != url:
+                print(f"\n  This computer was connected to {before}.")
+                print(f"  Its leads, emails and never-contact list would all go to {url}.")
+                print("  For another shop, use a separate copy with its own data instead.")
+                try:
+                    same = input("  Is it the same shop, at a new address? Type yes to go on: ").strip().lower() == "yes"
+                except (EOFError, KeyboardInterrupt):
+                    same = False
+                if not same:
+                    print("\n  Nothing was changed.\n")
+                    return 1
+            try:
+                key = getpass.getpass("\n  Link key shown by the CRM (not displayed): ").strip()
+                await link.check(url, key, load_config(path))
+            except (EOFError, KeyboardInterrupt):
+                print("\n  Nothing was changed.\n")
+                return 1
+            except crm_link.LinkError as e:
+                print(f"\n  {e}\n  Nothing was changed.\n")
+                return 1
+            print("  The CRM accepted the key.")
+            print("\n  Approving from the CRM lets a signed-in person there approve a waiting email,")
+            print("  which is then sent. Daily limits, quiet hours and opt-outs still apply.")
+            try:
+                approvals = input("  Allow email approval from the CRM? [y/N] ").strip().lower() in ("y", "yes")
+            except (EOFError, KeyboardInterrupt):
+                approvals = False
+                print()
+            save_crm_settings(path, url, approvals)
+            _write_env_file({crm_link.KEY_ENV: key})
+            await state.crm_reset()
+            await state.set_setting(crm_link.CONNECTED_TO, url)     # kept after disconnecting
+            # The CRM sends its never-contact list again.
+            await state.crm_queue("resend.request", "all", {}, link._now())
+            config = load_config(path)
+            if not await state.confirmed_signal_codes():
+                print("\n  No signal is confirmed yet, so searches asked for in the CRM can't run.")
+                print("  Confirm some first: detective-leads signals --confirm free")
+            if "default_country_code" not in config.texting.model_fields_set:
+                print("\n  texting.default_country_code isn't set, so numbers without a country code")
+                print(f"  are read as +{config.texting.default_country_code}. "
+                      "Set yours under texting: in the config file.")
+            print(f"\n  Connected to {url}. Approval from the CRM: {'on' if approvals else 'off'}.")
+            print("  Keep `detective-leads run` (or `detective-leads crm sync --watch`) open so the two stay in step.\n")
+            return 0
+
+        if args.crm_action == "disconnect":
+            save_crm_settings(path, "", False)
+            if crm_link.read_key(ENV_FILE):
+                _write_env_file({crm_link.KEY_ENV: ""})
+            await state.crm_reset()
+            print("\n  Disconnected. Also disconnect it in the CRM, so the old key stops working.\n")
+            return 0
+
+        config, key = link.settings()
+        if args.crm_action == "sync":
+            if args.all and config.crm.url and key:
+                await state.crm_resend()
+                await state.crm_queue("resend.request", "all", {}, link._now())
+            if args.watch:
+                if not (config.crm.url and key):
+                    print("\n  Not connected. Run `detective-leads crm connect URL`.\n")
+                    return 1
+                if loop_lock_held(crm_link.lock_path(state)):
+                    print("\n  Another Detective Leads is already syncing with the CRM.\n")
+                    return 1
+                print("\n  Syncing with the CRM. Keep this open; Ctrl+C stops it.\n")
+                await crm_link.run_loop(asyncio.Event(), link)
+                return 0
+            problem = await crm_link.sync_once(link)
+            waiting = (await state.crm_rows(
+                "SELECT COUNT(*) AS n FROM crm_outbox WHERE status = 'waiting'"))[0]["n"]
+            print(f"\n  {problem or 'Synced.'} {waiting} message(s) still waiting.\n")
+            return 1 if problem else 0
+
+        if not config.crm.url:
+            print("\n  Not connected. Run `detective-leads crm connect URL`.\n")
+            return 0
+        counts = {r["status"]: r["n"] for r in await state.crm_rows(
+            "SELECT status, COUNT(*) AS n FROM crm_outbox GROUP BY status")}
+        print(f"\n  CRM: {config.crm.url}")
+        print(f"  Key: {'saved' if key else 'missing: connect again'}")
+        print(f"  Approval from the CRM: {'on' if config.crm.approvals else 'off'}")
+        print(f"  Paid searches from the CRM: ${await link.spent_today(config):.2f} of "
+              f"${config.crm.max_daily_spend:.2f} used today")
+        print(f"  Last sync: {await state.get_setting('crm_last_sync') or 'never'}")
+        print(f"  Syncing now: {'yes' if loop_lock_held(crm_link.lock_path(state)) else 'no'}")
+        print(f"  Waiting to be sent: {counts.get('waiting', 0)}")
+        if problem := await state.get_setting("crm_stopped") or await state.get_setting("crm_error"):
+            print(f"  Problem: {problem}")
+        if counts.get("rejected"):
+            print(f"  Rejected by the CRM: {counts['rejected']}")
+            for row in await state.crm_rows("SELECT type, reason FROM crm_outbox "
+                                            "WHERE status = 'rejected' ORDER BY seq DESC LIMIT 5"):
+                print(f"    {row['type']}: {row['reason']}")
+        print()
+        return 0
+
+    code = asyncio.run(_run())
+    if code:
+        raise SystemExit(code)
+
+
 def _carry_over_from_harvey():
     """Move a Harvey-era install's files to their new names and say so once."""
     import sellbird
@@ -1092,7 +1362,7 @@ def _carry_over_from_harvey():
                      + ", ".join(sellbird.LEGACY_ENV)
                      + ". Rename them when convenient.")
     for note in notes:
-        print(f"Sellbird (formerly Harvey): {note}", file=sys.stderr)
+        print(f"Detective Leads (formerly Harvey): {note}", file=sys.stderr)
 
 
 def cmd_import(args):
@@ -1161,9 +1431,9 @@ def cmd_suppressions(args):
             print(f"\n  {'Suppressed' if added else 'Already suppressed'}: {key} ({kind}).\n")
         elif args.suppression_action == "remove":
             if await state.remove_suppression(args.value):
-                print("\n  Removed. Sellbird may email them again.\n")
+                print("\n  Removed. Detective Leads may email them again.\n")
             else:
-                print(f"\n  No suppression with id {args.value}. Run `sellbird suppressions` to see ids.\n")
+                print(f"\n  No suppression with id {args.value}. Run `detective-leads suppressions` to see ids.\n")
                 return 1
         else:
             rows = await state.list_suppressions(limit=1000)
@@ -1204,8 +1474,8 @@ def cmd_leads(args):
             sys.exit(1)
         return
     if not result:
-        print("\n  No leads yet. Add one with 'sellbird leads add --email ...', or point your form\n"
-              "  tool's notification emails at an inbox Sellbird reads (docs/inbound-leads.md).\n")
+        print("\n  No leads yet. Add one with 'detective-leads leads add --email ...', or point your form\n"
+              "  tool's notification emails at an inbox Detective Leads reads (docs/inbound-leads.md).\n")
         return
     words = {"pending_review": "answer waits for you", "approved": "answer approved", "sent": "answered",
              "rejected": "answer rejected", "cancelled": "answer cancelled"}
@@ -1236,7 +1506,7 @@ def cmd_mentions(args):
             if wait:
                 return {"success": False, "message": f"A check ran a moment ago. Try again in {wait} minute(s)."}
             if not await state.get_mention_watches(active_only=True):
-                return {"success": False, "message": "Nothing is being watched. Add a term: sellbird mentions watch \"Your Company\""}
+                return {"success": False, "message": "Nothing is being watched. Add a term: detective-leads mentions watch \"Your Company\""}
             return {"success": True, **await mentions.check(state, load_config())}
         return {"watches": await state.get_mention_watches(), "mentions": await state.get_mentions(limit=args.limit)}
 
@@ -1258,7 +1528,7 @@ def cmd_mentions(args):
     watches = result["watches"]
     if not watches:
         print("\n  Nothing is being watched. Start with your own name:\n"
-              "    sellbird mentions watch \"Your Company\"\n  See docs/mentions.md.\n")
+              "    detective-leads mentions watch \"Your Company\"\n  See docs/mentions.md.\n")
         return
     print("\n  Watching:")
     for w in watches:
@@ -1302,24 +1572,22 @@ def cmd_social(args):
             print(f"\n  {title}:")
             for post in result[key]:
                 print(f"    {post['id']}  {post['platform_label']:<10} {post['body'][:70]!r}")
-    print("\n  sellbird social on|off PLAYBOOK   ·   sellbird social approve|skip POST_ID")
-    print("  Sellbird posts nothing itself. See docs/social.md.\n")
+    print("\n  detective-leads social on|off PLAYBOOK   ·   detective-leads social approve|skip POST_ID")
+    print("  Detective Leads posts nothing itself. See docs/social.md.\n")
 
 
 def cmd_recommended(args):
     """The service Sellbird recommends for each job, with its link."""
     from sellbird import recommended
 
-    print("\n  What Sellbird recommends, one service per job. Every job has a free way too.")
+    print("\n  What Detective Leads recommends, one service per job. Every job has a free way too.")
     for name in recommended.JOBS:
         j = recommended.job(name)
         print(f"\n  {j['label']}")
         if j["free"]:
             print(f"    Free: {j['free']}")
         print(f"    Recommended: {j['name']}. {j['why']}")
-        print(f"    {j['url']}" + (f" {recommended.AFFILIATE_TAG}" if j["affiliate"] else ""))
-    if recommended.DISCLOSURE:
-        print(f"\n  {recommended.DISCLOSURE}")
+        print(f"    {j['url']}")
     print()
 
 
@@ -1330,8 +1598,8 @@ def main():
     project_root = str(PROJECT_ROOT)
 
     parser = argparse.ArgumentParser(
-        prog="sellbird",
-        description="Sellbird — the open-source outreach platform. Make the first move.",
+        prog="detective-leads",
+        description="Detective Leads — the open-source outreach platform. Make the first move.",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -1344,11 +1612,11 @@ def main():
     sub.set_defaults(func=cmd_setup)
 
     # sellbird run
-    sub = subparsers.add_parser("run", help="Start Sellbird's heartbeat loop")
+    sub = subparsers.add_parser("run", help="Start Detective Leads' heartbeat loop")
     sub.set_defaults(func=cmd_run)
 
     # sellbird train <url>
-    sub = subparsers.add_parser("train", help="Train Sellbird on a website")
+    sub = subparsers.add_parser("train", help="Train Detective Leads on a website")
     sub.add_argument("url", help="Website URL to crawl and learn from")
     sub.add_argument(
         "max_pages",
@@ -1408,6 +1676,28 @@ def main():
     sub.add_argument("--out", default="", help="Output file (default: data/exports/company-register-<date>.csv)")
     sub.set_defaults(func=cmd_companies)
 
+    # sellbird calls
+    sub = subparsers.add_parser(
+        "calls", help="Businesses to call or write to, phone-only ones included (contacts nobody)")
+    calls = sub.add_subparsers(dest="calls_action", required=True)
+    p = calls.add_parser("open", help="Open the call list in your browser: leads, results and drafts")
+    p.add_argument("--port", type=int, default=3636, help="Port (default: 3636)")
+    p.add_argument("--phone", action="store_true",
+                   help="Also give a private link for a phone on your Tailscale network (asks first)")
+    calls.add_parser("phone-reset", help="Replace the phone link, so the old one stops working at once")
+    action = calls.add_parser("add", help="Add businesses from a CSV; one already here is not added twice")
+    action.add_argument("file", help="Columns: name, type, area, website, phone, email, source "
+                                     "(the page the contact is on), reason")
+    action = calls.add_parser("read", help="Read their websites for published phones, emails and how they take enquiries")
+    action.add_argument("--again", action="store_true", help="Also read the ones already read")
+    action = calls.add_parser("list", help="Write the call list as a spreadsheet, saving the outcomes typed into the last one")
+    action.add_argument("--out", default="", help="Output file (default: data/exports/call-list.csv)")
+    action.add_argument("--all", action="store_true", help="Also list businesses that are missing something")
+    action = calls.add_parser("remind", help="Show the follow-up reminder email; nothing is sent without --send")
+    action.add_argument("--send", action="store_true",
+                        help="Send it now to the configured addresses (today's automatic one still goes)")
+    sub.set_defaults(func=cmd_calls)
+
     # sellbird gmail auth|test
     sub = subparsers.add_parser("gmail", help="Gmail provider setup")
     sub.add_argument("gmail_action", choices=["auth", "test"],
@@ -1466,7 +1756,7 @@ def main():
     sub.set_defaults(func=cmd_profile)
 
     sub = subparsers.add_parser(
-        "signals", help="Review/confirm which signals Sellbird prospects against")
+        "signals", help="Review/confirm which signals Detective Leads prospects against")
     sub.add_argument("--confirm", metavar="CODES", default="",
                      help="Comma-separated codes to confirm ('all' or 'free' accepted)")
     sub.add_argument("--reject", metavar="CODES", default="",
@@ -1491,7 +1781,7 @@ def main():
     sub.set_defaults(func=cmd_warmup)
 
     sub = subparsers.add_parser(
-        "trulyinbox", help="Warmup service: connect TrulyInbox so Sellbird can read the inbox rate")
+        "trulyinbox", help="Warmup service: connect TrulyInbox so Detective Leads can read the inbox rate")
     sub.add_argument("trulyinbox_action", nargs="?", default="status",
                      choices=["status", "connect", "other"],
                      help="connect a key, 'other' if you use another warmup service, "
@@ -1515,17 +1805,17 @@ def main():
     sub.add_argument("mcp_action", nargs="?", choices=["install", "uninstall"],
                      help="Add or remove the server in your coding agent's config")
     sub.add_argument("client", nargs="?", choices=["claude", "claude-desktop", "codex"],
-                     help="Which agent (default: Claude Code only; sellbird connect does all)")
+                     help="Which agent (default: Claude Code only; detective-leads connect does all)")
     sub.add_argument("--print", dest="print_config", action="store_true",
                      help="Print the config to add by hand; change nothing")
     sub.add_argument("--yes", action="store_true", help="Apply without asking")
     sub.set_defaults(func=cmd_mcp)
 
     sub = subparsers.add_parser(
-        "connect", help="Add Sellbird to Claude Code, Claude desktop and Codex in one step")
+        "connect", help="Add Detective Leads to Claude Code, Claude desktop and Codex in one step")
     sub.add_argument("agent", nargs="?", choices=["claude", "claude-desktop", "codex"],
                      help="Just this one (default: every agent found here)")
-    sub.add_argument("--remove", action="store_true", help="Take Sellbird out again")
+    sub.add_argument("--remove", action="store_true", help="Take Detective Leads out again")
     sub.add_argument("--yes", action="store_true", help="Apply without asking")
     sub.set_defaults(func=cmd_connect)
 
@@ -1567,10 +1857,22 @@ def main():
     sub.add_argument("target", nargs="?", default="", help="A playbook's key, or a post's id")
     sub.set_defaults(func=cmd_social)
 
-    sub = subparsers.add_parser("recommended", help="The service Sellbird recommends for each job, with its link")
+    sub = subparsers.add_parser("crm", help="Link a shop CRM: leads and drafts go there, searches and approvals come back")
+    crm = sub.add_subparsers(dest="crm_action", required=True)
+    action = crm.add_parser("connect", help="Pair with a CRM; asks for its key without showing it")
+    action.add_argument("url", help="The CRM's address, e.g. https://crm.example.com")
+    crm.add_parser("status", help="Whether it is connected, and what is waiting")
+    action = crm.add_parser("sync", help="Sync once now")
+    action.add_argument("--watch", action="store_true", help="Keep syncing until Ctrl+C (without 'detective-leads run')")
+    action.add_argument("--all", action="store_true",
+                        help="Send everything again, and ask the CRM for its never-contact list")
+    crm.add_parser("disconnect", help="Forget the CRM and its key")
+    sub.set_defaults(func=cmd_crm)
+
+    sub = subparsers.add_parser("recommended", help="The service Detective Leads recommends for each job, with its link")
     sub.set_defaults(func=cmd_recommended)
 
-    sub = subparsers.add_parser("suppressions", help="Addresses and domains Sellbird never emails")
+    sub = subparsers.add_parser("suppressions", help="Addresses and domains Detective Leads never emails")
     sub.add_argument("suppression_action", nargs="?", default="list", choices=["list", "add", "remove"])
     sub.add_argument("value", nargs="?", default="", help="add: an address or domain; remove: its id")
     sub.set_defaults(func=cmd_suppressions)
@@ -1603,10 +1905,10 @@ def main():
     if args.command is None:
         parser.print_help()
         print("\n  Quick start:")
-        print("    sellbird install   — Install dependencies")
-        print("    sellbird setup     — Configure Sellbird (first time)")
-        print("    sellbird run       — Start closing deals")
-        print("    sellbird dashboard — Open the web dashboard")
+        print("    detective-leads install   — Install dependencies")
+        print("    detective-leads setup     — Configure Detective Leads (first time)")
+        print("    detective-leads run       — Start closing deals")
+        print("    detective-leads dashboard — Open the web dashboard")
         print()
         sys.exit(0)
 
@@ -1623,7 +1925,7 @@ def main():
         if isinstance(e, ConfigError):
             print(f"\n  Configuration problem:\n  {e}\n")
         else:
-            print(f"\n  Error running 'sellbird {args.command}': {e}\n")
+            print(f"\n  Error running 'detective-leads {args.command}': {e}\n")
         sys.exit(1)
 
 

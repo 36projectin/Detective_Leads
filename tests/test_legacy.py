@@ -76,7 +76,7 @@ def test_waits_while_harvey_is_still_running(tmp_path, monkeypatch):
     notes = legacy.migrate_files(tmp_path)
 
     assert notes == ["Harvey is still running here (process 4242). Stop it, then run "
-                     "Sellbird again to move its files over."]
+                     "Detective Leads again to move its files over."]
     assert (tmp_path / "data" / "harvey.db").exists()
     assert not (tmp_path / "data" / "sellbird.db").exists()
 
@@ -126,7 +126,7 @@ def test_old_command_says_it_moved_then_runs_sellbird(monkeypatch, capsys):
     harvey.cli.main()
 
     assert ran == ["sellbird"]
-    assert "Harvey is now Sellbird" in capsys.readouterr().err
+    assert "Harvey is now Detective Leads" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("module", ["harvey", "sellbird"])
@@ -134,14 +134,15 @@ def test_both_names_run_as_modules(module):
     result = subprocess.run([sys.executable, "-m", module, "--help"], cwd=ROOT,
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert "sellbird" in result.stdout
-    assert ("Harvey is now Sellbird" in result.stderr) == (module == "harvey")
+    assert "usage: detective-leads" in result.stdout
+    assert ("Harvey is now Detective Leads" in result.stderr) == (module == "harvey")
 
 
-def test_package_declares_both_commands():
+def test_package_declares_its_commands():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert project["project"]["name"] == "sellbird"
     assert project["project"]["scripts"] == {"sellbird": "sellbird.cli:main",
+                                             "detective-leads": "sellbird.cli:main",
                                              "harvey": "harvey.cli:main"}
     assert "harvey*" in project["tool"]["setuptools"]["packages"]["find"]["include"]
 

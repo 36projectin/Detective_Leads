@@ -1,11 +1,11 @@
 name: Bug report
-description: Something in Sellbird doesn't work as it should.
+description: Something in Detective Leads doesn't work as it should.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please don't include real people's names, email addresses or anything from your Sellbird database. Use fictional examples and counts instead.
+        Thanks for reporting. Please don't include real people's names, email addresses or anything from your Detective Leads database. Use fictional examples and counts instead.
   - type: textarea
     id: what
     attributes:
@@ -18,7 +18,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Run `sellbird ...`
+        1. Run `detective-leads ...`
         2. ...
   - type: textarea
     id: logs
@@ -30,7 +30,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `git log -1 --format=%h` in your Sellbird folder.
+      description: Output of `git log -1 --format=%h` in your Detective Leads folder.
   - type: dropdown
     id: provider
     attributes:

@@ -423,7 +423,7 @@ def test_a_blank_address_skips_to_pasting_a_key(files, monkeypatch, capsys):
     finish(wizard)
 
     assert asked.questions[-1].secret is True  # the paste question came next
-    assert "sellbird precleared-key" in capsys.readouterr().out
+    assert "detective-leads precleared-key" in capsys.readouterr().out
     assert saved(files.config)["enabled"] is True
 
 

@@ -1,6 +1,6 @@
 # Events and webhooks
 
-Sellbird can tell another tool the moment something happens to a person. Four
+Detective Leads can tell another tool the moment something happens to a person. Four
 events exist:
 
 | Event | When |

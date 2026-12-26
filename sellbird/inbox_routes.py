@@ -48,10 +48,10 @@ def _secrets() -> SecretStore:
 
 # How to connect the main mailbox, by provider, when it isn't connected.
 MAIN_CONNECT_HINTS = {
-    "gmail": "Sign in with Google below as this address (or run `sellbird gmail auth`).",
-    "microsoft": "Sign in with Microsoft below as this address (or run `sellbird microsoft auth`).",
+    "gmail": "Sign in with Google below as this address (or run `detective-leads gmail auth`).",
+    "microsoft": "Sign in with Microsoft below as this address (or run `detective-leads microsoft auth`).",
     "smtp": "Fill in the SMTP settings under channels.email in sellbird.yaml and the "
-            "password in .env, then run `sellbird doctor`.",
+            "password in .env, then run `detective-leads doctor`.",
 }
 
 
@@ -123,7 +123,7 @@ async def list_inboxes():
         "campaigns": await store._rows(
             "SELECT id, name, status FROM campaigns ORDER BY created_at DESC LIMIT 200"),
         "sending_paused": paused,
-        "connect_command": "sellbird inboxes connect gmail|microsoft|smtp --address you@domain",
+        "connect_command": "detective-leads inboxes connect gmail|microsoft|smtp --address you@domain",
         "can_connect": _can_connect(env),
         "connect_problems": _connect_problems(env),
         "connecting": _connect_job_view(),
@@ -252,7 +252,7 @@ def _connect_problem(kind: str, env) -> str:
     if kind == "gmail":
         client_id = (getattr(env, "gmail_client_id", "") or "").strip()
         if not client_id or not (getattr(env, "gmail_client_secret", "") or "").strip():
-            return ("Google sign-in isn't set up yet. Sellbird signs in to Gmail through "
+            return ("Google sign-in isn't set up yet. Detective Leads signs in to Gmail through "
                     "your own Google OAuth client, so it needs its Client ID and secret first.")
         if not _GOOGLE_CLIENT_ID.match(client_id):
             return ("The Google Client ID in Settings isn't a real one. It looks like "
@@ -261,7 +261,7 @@ def _connect_problem(kind: str, env) -> str:
     if kind == "microsoft":
         client_id = (getattr(env, "m365_client_id", "") or "").strip()
         if not client_id:
-            return ("Microsoft sign-in isn't set up yet. Sellbird signs in through your own "
+            return ("Microsoft sign-in isn't set up yet. Detective Leads signs in through your own "
                     "Microsoft app registration, so it needs its Application (client) ID first.")
         if not _GUID.match(client_id):
             return ("The Microsoft Application (client) ID in Settings isn't a real one. It "

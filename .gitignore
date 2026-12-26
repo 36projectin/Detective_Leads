@@ -1,6 +1,7 @@
 # Environment
 .env
 *.env
+access_token*
 
 # Data
 data/

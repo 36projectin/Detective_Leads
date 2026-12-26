@@ -56,7 +56,7 @@ PAGES = {
 _PERSON = re.compile(r"^person/([A-Za-z0-9_-]{1,64})$")
 
 OPEN_ADVICE = ("Open this in your built-in browser or side panel, not just in the chat: it opens the "
-               "Sellbird dashboard there, already signed in. It works once, within two minutes. Never paste "
+               "Detective Leads dashboard there, already signed in. It works once, within two minutes. Never paste "
                "it anywhere else. Approving, sending and resuming stay the user's clicks in that dashboard.")
 
 
@@ -213,7 +213,7 @@ def today_card(today: dict, suite: dict | None, numbers: dict | None = None, rep
         "stats": [[_n(st.get("outbox_pending")), "to approve"], [_n(st.get("open_conversations")), "conversations"],
                   [_n(st.get("leads_needing_you")), "new leads"], [_n(st.get("prospects")), "people"]],
         "items": rows, "page": "today", "open_label": "Open Today",
-        "empty": "Nothing needs you. Sellbird keeps going on its own.",
+        "empty": "Nothing needs you. Detective Leads keeps going on its own.",
         "next": rows[0]["title"] if rows else "",
     }
 
@@ -232,7 +232,7 @@ def needs_you_card(outbox: dict, conversations, leads: dict, social: dict, texti
         why = HANDED_WHY.get(str(c.get("intent") or ""), "")
         who = " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x) or c.get("company") or ""
         rows.append({"title": "A conversation needs you" if not who else f"{who} needs a reply from you",
-                     "detail": "Sellbird handed it to you" + (f": {why}" if why else "") + ". Reply yourself, then close it or hand it back.",
+                     "detail": "Detective Leads handed it to you" + (f": {why}" if why else "") + ". Reply yourself, then close it or hand it back.",
                      "tag": "Needs you", "tone": "bad", "page": "conversations", "action": "Review"})
     for lead in [x for x in (leads.get("leads") or []) if x.get("status") in ("new", "unreadable")][:4]:
         rows.append({"title": _lead_name(lead),
@@ -244,7 +244,8 @@ def needs_you_card(outbox: dict, conversations, leads: dict, social: dict, texti
                      "page": "social", "action": "Review"})
     for text in (texting.get("pending") or [])[:3]:
         who = " ".join(x for x in (text.get("first_name"), text.get("last_name")) if x) or text.get("phone") or ""
-        rows.append({"title": "Text to " + who, "detail": _short(text.get("body")), "tag": "Draft text",
+        kind = "WhatsApp to " if text.get("channel") == "whatsapp" else "Text to "
+        rows.append({"title": kind + who, "detail": _short(text.get("body")), "tag": "Draft text",
                      "tone": "acc", "page": "texts", "action": "Review"})
     pending = len(outbox.get("pending") or [])
     for r in rows:   # every row here is yours to decide: "Only you" sits once, on the header
@@ -262,7 +263,7 @@ def needs_you_card(outbox: dict, conversations, leads: dict, social: dict, texti
                   [len([x for x in (leads.get("leads") or []) if x.get("status") in ("new", "unreadable")]), "leads"],
                   [len(social.get("waiting") or []) + len(texting.get("pending") or []), "posts and texts"]],
         "items": rows, "page": "outbox", "open_label": "Open what is waiting",
-        "empty": "Nothing to approve. Anything Sellbird or your agent drafts shows up here.",
+        "empty": "Nothing to approve. Anything Detective Leads or your agent drafts shows up here.",
         "note": "Review opens it in the dashboard. Only you can approve it there.",
     }
 
@@ -328,7 +329,7 @@ def register(server, guarded, read) -> None:
     for key, uri in CARD_URIS.items():
         def make(uri=uri, key=key):
             @server.resource(uri, name=f"sellbird-{key}-card", mime_type=APP_MIME,
-                             description=f"The Sellbird {key.replace('_', ' ')} card",
+                             description=f"The Detective Leads {key.replace('_', ' ')} card",
                              meta={"ui": {"prefersBorder": False, "csp": CARD_CSP}})
             def card_resource() -> str:
                 return card_html()
@@ -336,7 +337,7 @@ def register(server, guarded, read) -> None:
 
     @server.tool()
     async def dashboard_open(page: str = "") -> CallToolResult:
-        """Open the full Sellbird dashboard in your built-in browser or side panel, signed in.
+        """Open the full Detective Leads dashboard in your built-in browser or side panel, signed in.
         Open this in your built-in browser or side panel. `page` is optional: today,
         outbound (what waits for approval), replies, campaigns, signals, social, inbound
         (leads), texts, mentions, people, calendar, numbers, setup, suite, or person/<id>.
@@ -356,7 +357,7 @@ def register(server, guarded, read) -> None:
                     "expires_in": made.get("expires_in", 120)}
         got = await guarded(call)
         if not got.get("url"):
-            message = got.get("message") or "Sellbird could not make a sign-in link."
+            message = got.get("message") or "Detective Leads could not make a sign-in link."
             if "isn't running" in message:
                 message += " Then call dashboard_open again."
             return _result(message, {"ok": False, "message": message})
@@ -364,7 +365,7 @@ def register(server, guarded, read) -> None:
 
     @server.tool()
     async def dashboard_navigate(page: str = "") -> CallToolResult:
-        """Show a page in the Sellbird dashboard tab the user already has open (your
+        """Show a page in the Detective Leads dashboard tab the user already has open (your
         browser pane or side panel, or their own browser). It only switches the page:
         nothing else changes. Answers whether a tab switched; if none is open, use
         dashboard_open. `page` as for dashboard_open."""
@@ -373,10 +374,10 @@ def register(server, guarded, read) -> None:
             return _result(f"'{page}' isn't a page.", {"ok": False})
         got = await guarded(lambda c: c.post("/api/navigate", {"page": screen}, timeout=6.0))
         if got.get("ok") is False:
-            return _result(got.get("message") or "Sellbird isn't reachable.", {"ok": False, "delivered": False})
+            return _result(got.get("message") or "Detective Leads isn't reachable.", {"ok": False, "delivered": False})
         delivered = bool(got.get("delivered"))
-        text = ("Showing it in the open Sellbird tab." if delivered else
-                "No Sellbird dashboard tab is open. Call dashboard_open and open the link in your browser pane.")
+        text = ("Showing it in the open Detective Leads tab." if delivered else
+                "No Detective Leads dashboard tab is open. Call dashboard_open and open the link in your browser pane.")
         return _result(text, {"ok": True, "delivered": delivered, "open_tabs": _n(got.get("open_tabs")), "page": screen})
 
     @server.tool(meta={"ui": {"resourceUri": CARD_URIS["today"]}})
@@ -385,7 +386,7 @@ def register(server, guarded, read) -> None:
         Hosts without cards get the same as text."""
         today = await read("/api/today")
         if today.get("ok") is False or today.get("error"):
-            return _result(today.get("message") or today.get("error") or "Sellbird isn't reachable.", {"ok": False})
+            return _result(today.get("message") or today.get("error") or "Detective Leads isn't reachable.", {"ok": False})
         suite = await read("/api/suite")
         # For the sparklines and the answer line: optional, the card works without them.
         numbers = await read("/api/numbers?days=14")
@@ -401,7 +402,7 @@ def register(server, guarded, read) -> None:
         opens it in the dashboard; only the user can approve there."""
         outbox = await read("/api/outbox")
         if outbox.get("ok") is False:
-            return _result(outbox.get("message") or "Sellbird isn't reachable.", {"ok": False})
+            return _result(outbox.get("message") or "Detective Leads isn't reachable.", {"ok": False})
         conversations = await read("/api/conversations")
         conversations = conversations.get("result", conversations) if isinstance(conversations, dict) else conversations
         card = needs_you_card(outbox, conversations, await read("/api/leads"),

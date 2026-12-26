@@ -13,7 +13,7 @@ from sellbird.trainer import write_trained_config
 
 LEARNED = {
     "persona": {
-        "name": "Sellbird", "company": "Acme Roofing", "role": "Business Development",
+        "name": "Detective Leads", "company": "Acme Roofing", "role": "Business Development",
         "email": "sellbird@acme.com", "linkedin": "linkedin.com/in/sellbird-acme-com",
         "tone": "warm, direct",
     },

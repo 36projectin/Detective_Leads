@@ -30,12 +30,10 @@ from datetime import date, datetime, timezone
 import httpx
 
 API_BASE = "https://lynx-api.trulyinbox.com"
-# The referral link, used everywhere Sellbird points people at TrulyInbox.
-# It lives with every other recommended link, in sellbird.recommended.
-from sellbird.recommended import AFFILIATE_TAG  # noqa: E402
+# Where to sign up. It lives with every other recommended link, in sellbird.recommended.
 from sellbird.recommended import link as _recommended_link  # noqa: E402
 
-AFFILIATE_URL = _recommended_link("trulyinbox")
+SIGNUP_URL = _recommended_link("trulyinbox")
 TIMEOUT = httpx.Timeout(connect=10.0, read=20.0, write=10.0, pool=10.0)
 REPORT_DAYS = 14
 FIND_LIMIT = 25
@@ -58,10 +56,10 @@ RATE_LIMITED = "TrulyInbox's API limit is reached. Try again in a minute."
 LOCKED_OUT = ("TrulyInbox locked this computer out for 15 minutes after rejected keys. "
               "Wait, then try again with a working key.")
 BAD_WORKSPACE_ID = "TRULYINBOX_WORKSPACE_ID must be the workspace's number. Fix it in .env."
-NO_ADDRESS = ("Sellbird doesn't know which mailbox it sends from. Set persona.email in "
+NO_ADDRESS = ("Detective Leads doesn't know which mailbox it sends from. Set persona.email in "
               "sellbird.yaml first.")
 NO_ANSWER = "TrulyInbox didn't answer. Try again in a minute."
-UNREADABLE = "TrulyInbox sent a reply Sellbird couldn't read."
+UNREADABLE = "TrulyInbox sent a reply Detective Leads couldn't read."
 
 # Each error rule in both spellings the docs use (6-digit and string codes).
 AUTH_CODES = {"150001", "150002", "invalid_api_key", "unauthorized", "Api.InvalidKey"}

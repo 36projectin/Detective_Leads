@@ -40,6 +40,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
+from sellbird.about import USER_AGENT
+
 logger = logging.getLogger("sellbird.events")
 
 EVENT_TYPES = ("lead.created", "reply.received", "meeting.booked", "stage.changed")
@@ -163,7 +165,7 @@ async def _post(client, url: str, secret: str, payload: dict) -> tuple[int, str]
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": "Sellbird-Webhooks/1",
+        "User-Agent": USER_AGENT,
         "Sellbird-Event": payload["type"],
         "Sellbird-Delivery": payload["id"],
         SIGNATURE_HEADER: sign(secret, body),

@@ -215,10 +215,10 @@ class TrayController:
         return body.get("message") or UNREACHABLE
 
     def start_loop(self) -> str:
-        return self._post("/api/sellbird/start", "Sellbird started.")
+        return self._post("/api/sellbird/start", "Detective Leads started.")
 
     def stop_loop(self) -> str:
-        return self._post("/api/sellbird/stop", "Sellbird stopped.")
+        return self._post("/api/sellbird/stop", "Detective Leads stopped.")
 
     def pause_sending(self) -> str:
         return self._post("/api/sending/pause", "Sending is paused.")
@@ -258,12 +258,12 @@ def icon_state(status: TrayStatus) -> str:
 
 def menu_items(status: TrayStatus, autostart_on: bool) -> list[MenuRow]:
     up = status.dashboard == "running" and not status.error
-    rows = [MenuRow(f"Sellbird: {state_label(status)}", None, False),
+    rows = [MenuRow(f"Detective Leads: {state_label(status)}", None, False),
             MenuRow("Open dashboard", "open", status.dashboard == "running")]
     if status.loop == "running":
-        rows.append(MenuRow("Stop Sellbird", "stop_loop", up))
+        rows.append(MenuRow("Stop Detective Leads", "stop_loop", up))
     else:
-        rows.append(MenuRow("Start Sellbird", "start_loop", up))
+        rows.append(MenuRow("Start Detective Leads", "start_loop", up))
     if status.sending_paused:
         rows.append(MenuRow("Resume sending", "resume_sending", up))
     else:
@@ -271,54 +271,8 @@ def menu_items(status: TrayStatus, autostart_on: bool) -> list[MenuRow]:
     if status.dashboard == "stopped":
         rows.append(MenuRow("Start the dashboard", "start_dashboard", True))
     rows.append(MenuRow("Start at login", "toggle_autostart", True, checked=autostart_on))
-    rows.append(MenuRow("Quit (Sellbird keeps running)" if up else "Quit", "quit", True))
+    rows.append(MenuRow("Quit (Detective Leads keeps running)" if up else "Quit", "quit", True))
     return rows
-
-
-# The Sellbird swallow, from sellbird/web/sellbird-mark.svg (viewBox 0 0 1040 640).
-BIRD_PATH = ("M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301"
-             "L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406"
-             "L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z")
-BIRD_BOX = (1040, 640)
-
-
-def bird_points(width: float, height: float, x0: float = 0, y0: float = 0,
-                steps: int = 16) -> list[tuple[float, float]]:
-    """BIRD_PATH as a polygon scaled into a width x height box at (x0, y0).
-
-    The path only uses absolute M, L, C and Z, so curves are sampled here
-    instead of pulling in an SVG renderer."""
-    import re
-
-    tokens = re.findall(r"[MLCZ]|-?\d+(?:\.\d+)?", BIRD_PATH)
-    sx, sy = width / BIRD_BOX[0], height / BIRD_BOX[1]
-    pts: list[tuple[float, float]] = []
-    cur = (0.0, 0.0)
-    i, cmd = 0, ""
-    while i < len(tokens):
-        if tokens[i] in "MLCZ":
-            cmd = tokens[i]
-            i += 1
-            if cmd == "Z":
-                continue
-        nums = lambda n: [float(t) for t in tokens[i:i + n]]  # noqa: E731
-        if cmd in "ML":
-            cur = tuple(nums(2))
-            pts.append(cur)
-            i += 2
-        elif cmd == "C":
-            x1, y1, x2, y2, x3, y3 = nums(6)
-            x0_, y0_ = cur
-            for k in range(1, steps + 1):
-                t = k / steps
-                u = 1 - t
-                pts.append((u**3 * x0_ + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t**3 * x3,
-                            u**3 * y0_ + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t**3 * y3))
-            cur = (x3, y3)
-            i += 6
-        else:
-            i += 1
-    return [(x0 + x * sx, y0 + y * sy) for x, y in pts]
 
 
 def _dark_bar() -> bool:
@@ -334,33 +288,31 @@ def _dark_bar() -> bool:
 
 
 # The menu-bar icon in points (macOS draws it at 2x on Retina screens).
-MENUBAR_PT = (31, 18)
+MENUBAR_PT = (18, 18)
 
 
 def draw_icon(state: str, dark: bool, width: int, height: int):
-    """The Sellbird swallow filling a width x height pixel image, with a dot
-    in the state's color tucked under the wing. Drawn at 4x and shrunk, so
-    edges stay smooth at any size."""
+    """The magnifying glass of sellbird/web/mark.svg filling a width x height
+    pixel image, with a dot in the state's color inside the lens. Drawn at 4x
+    and shrunk, so edges stay smooth at any size."""
     from PIL import Image, ImageDraw
 
     ss = 4
     w, h = width * ss, height * ss
     image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    r, ring = h * 0.14, h * 0.05
-    # the bird fills the height; a wide image keeps the dot clear of it on the right
-    unit = min((w - (r if w > h * 1.4 else 0)) / BIRD_BOX[0], h * 0.94 / BIRD_BOX[1])
-    bird_w, bird_h = BIRD_BOX[0] * unit, BIRD_BOX[1] * unit
-    left, top = 0 if w > h * 1.4 else (w - bird_w) / 2, (h - bird_h) / 2
-    draw.polygon(bird_points(bird_w, bird_h, left, top),
-                 fill="#ffffff" if dark else "#1d1d1f")
-    cx, cy = w - r - ring, h - r - ring
-    hole = Image.new("L", (w, h), 0)  # a clear ring so the dot reads over the wing
-    ImageDraw.Draw(hole).ellipse((cx - r - ring, cy - r - ring, cx + r + ring, cy + r + ring),
-                                 fill=255)
-    image.paste((0, 0, 0, 0), mask=hole)
-    ImageDraw.Draw(image).ellipse((cx - r, cy - r, cx + r, cy + r),
-                                  fill=COLORS.get(state, COLORS["stopped"]))
+    unit = min(w, h) / 32       # the mark's own grid is 32 x 32
+
+    def disc(x: float, y: float, r: float, fill) -> None:
+        draw.ellipse([v * unit for v in (x - r, y - r, x + r, y + r)], fill=fill)
+
+    glass = "#ffffff" if dark else "#1d1d1f"
+    draw.line([v * unit for v in (21, 21, 28, 28)], fill=glass, width=round(5 * unit))
+    for end in (21, 28):
+        disc(end, end, 2.5, glass)
+    disc(13, 13, 11.5, glass)
+    disc(13, 13, 7.5, (0, 0, 0, 0))
+    disc(13, 13, 4.5, COLORS.get(state, COLORS["stopped"]))
     return image.resize((width, height), Image.LANCZOS)
 
 
@@ -475,7 +427,7 @@ class TrayApp:
         def show():
             if self.icon is not None:
                 try:
-                    self.icon.notify(message, "Sellbird")
+                    self.icon.notify(message, "Detective Leads")
                 except Exception:
                     logger.debug("Notification not shown")
         self._ui(show)
@@ -557,7 +509,7 @@ def run_tray(data_dir: Path, port: int | None = None, *,
     except ImportError:
         raise TrayUnavailable(
             "The menu-bar icon runs on macOS and Windows. On Linux, run "
-            "`sellbird dashboard` and `sellbird run` in a terminal or as services.") from None
+            "`detective-leads dashboard` and `detective-leads run` in a terminal or as services.") from None
 
     from sellbird.pidfile import hold_loop_lock, release_loop_lock
 
@@ -590,7 +542,7 @@ def run_tray(data_dir: Path, port: int | None = None, *,
             if refresh_every:
                 threading.Thread(target=refresher, daemon=True).start()
 
-        icon = pystray.Icon("sellbird", icon=make_icon("stopped"), title="Sellbird",
+        icon = pystray.Icon("sellbird", icon=make_icon("stopped"), title="Detective Leads",
                             menu=pystray.Menu(app.menu_items))
         _sharp_on_retina(icon)
         app.icon = icon

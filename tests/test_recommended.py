@@ -1,4 +1,4 @@
-"""The recommended services: one link each, one disclosure, and the same
+"""The recommended services: one plain link each, and the same
 links in every place a person or an agent reads them."""
 
 import re
@@ -29,32 +29,20 @@ def test_each_job_has_one_service_and_every_service_a_web_link():
     assert rec.job("businesses")["free"] and rec.job("people")["free"]
 
 
-def test_only_a_real_affiliate_link_is_called_one():
-    assert rec.affiliates() == ["TrulyInbox"]
-    assert rec.tag("trulyinbox") == "(affiliate link)" and rec.tag("hunter") == ""
-    assert rec.tag_for_url(rec.link("trulyinbox")) == "(affiliate link)"
-    assert rec.tag_for_url(rec.link("dataforseo")) == ""
-    assert rec.DISCLOSURE == ("TrulyInbox links in this project are affiliate links: the maintainer may "
-                              "earn a commission, at no extra cost to you.")
-
-
-def test_the_disclosure_names_every_affiliate(monkeypatch):
-    services = dict(rec.SERVICES)
-    services["hunter"] = rec.Service("Hunter", "https://hunter.io/?ref=example", affiliate=True)
-    services["dataforseo"] = rec.Service("DataForSEO", "https://dataforseo.com/?ref=example", affiliate=True)
-    monkeypatch.setattr(rec, "SERVICES", services)
-    assert rec.disclosure().startswith("TrulyInbox, Hunter and DataForSEO links in this project are affiliate links")
-    monkeypatch.setattr(rec, "SERVICES", {"reoon": rec.SERVICES["reoon"]})
-    assert rec.disclosure() == ""
+def test_every_link_is_a_plain_one():
+    """Nobody is paid for a recommendation: no referral codes, and nothing to disclose."""
+    assert rec.link("trulyinbox") == "https://trulyinbox.com/"
+    for key, service in rec.SERVICES.items():
+        assert not re.search(r"[?#]", service.url), key
+    assert not {"affiliate", "disclosure"} & (set(rec.all_jobs()) | set(rec.job("warmup")))
 
 
 def test_trulyinbox_and_discovery_take_their_links_from_here():
     from sellbird.collectors.discover import provider_menu
-    assert ti.AFFILIATE_URL == rec.link("trulyinbox") and ti.AFFILIATE_TAG == rec.AFFILIATE_TAG
+    assert ti.SIGNUP_URL == rec.link("trulyinbox")
     menu = {m["key"]: m for m in provider_menu({})}
     dfs = [m for k, m in menu.items() if k.startswith("dataforseo")]
     assert dfs and all(m["signup_url"] == rec.link("dataforseo") for m in dfs)
-    assert all(m["signup_tag"] == rec.tag("dataforseo") for m in dfs)
 
 
 def test_no_source_file_but_this_one_spells_out_a_link():
@@ -65,17 +53,12 @@ def test_no_source_file_but_this_one_spells_out_a_link():
 
 
 @pytest.mark.parametrize("name", DOCS)
-def test_the_docs_carry_the_current_links_and_the_disclosure(name):
+def test_the_docs_carry_the_current_links_and_no_referral_code(name):
     text = _text(name)
-    # CLAUDE.md is the agent's guidance: it tells the agent to say so itself, in chat.
-    if rec.DISCLOSURE and name != "CLAUDE.md":
-        assert rec.DISCLOSURE in text, name
-    for key, service in rec.SERVICES.items():
-        domain = re.sub(r"^https://(www\.|app\.)?", "", service.url).split("/")[0]
-        # Wherever a doc points at the service's own site to sign up, it is this link.
-        if service.affiliate:
-            assert text.count(domain + "/") - text.count("dev." + domain) - text.count("api." + domain) \
-                - text.count("lynx-api." + domain) == text.count(service.url), (name, key)
+    assert not re.search(r"[?&]via=|affiliate", text, re.I), name
+    # Wherever a doc points at TrulyInbox's own site, it is this link.
+    links = {u.rstrip(".") for u in re.findall(r"https://(?:www\.)?trulyinbox\.com[^\s)>\"'`,]*", text)}
+    assert links == {rec.link("trulyinbox")}, name
     if name != "CLAUDE.md":     # CLAUDE.md sends the agent to `sellbird recommended` instead
         for key in ("reoon", "zerobounce", "hunter", "dataforseo"):
             assert rec.link(key) in text, (name, key)
@@ -83,7 +66,7 @@ def test_the_docs_carry_the_current_links_and_the_disclosure(name):
 
 def test_claude_md_tells_the_agent_how_to_recommend():
     text = _text("CLAUDE.md")
-    assert "sellbird recommended" in text and "(affiliate link)" in text
+    assert "`detective-leads recommended`" in text and "affiliate" not in text
     assert "one service per job" in text
 
 
@@ -92,7 +75,7 @@ def test_today_suggests_how_to_find_people_and_never_blocks(client):  # noqa: F8
     step = next(c for c in setup["checks"] if c["id"] == "find_sources")
     assert step["required"] is False and step["shown"] is True and step["done"] is False
     assert [j["name"] for j in step["recommend"]] == ["DataForSEO", "Hunter"]
-    assert step["disclosure"] == rec.DISCLOSURE
+    assert "disclosure" not in step
     verifier = next(c for c in setup["checks"] if c["id"] == "verifier")
     assert [j["name"] for j in verifier["recommend"]] == ["Reoon"]
     assert client.post("/api/finding-choice").json()["success"]
@@ -102,7 +85,7 @@ def test_today_suggests_how_to_find_people_and_never_blocks(client):  # noqa: F8
 
 def test_the_agent_can_read_the_recommendations_but_not_choose_for_you(client, agent):  # noqa: F811
     listed = agent.get("/api/recommended").json()
-    assert listed["jobs"]["people"]["url"] == rec.link("hunter") and listed["disclosure"] == rec.DISCLOSURE
+    assert listed["jobs"]["people"]["url"] == rec.link("hunter") and "disclosure" not in listed
     assert agent.post("/api/finding-choice").status_code == 403
 
 
@@ -113,4 +96,4 @@ def test_the_command_prints_each_job_once(capsys):
     out = capsys.readouterr().out
     for name in rec.JOBS:
         assert rec.JOBS[name]["label"] in out
-    assert out.count("(affiliate link)") == len(rec.affiliates()) and rec.DISCLOSURE in out
+    assert out.count("https://") == len(rec.JOBS) and "affiliate" not in out

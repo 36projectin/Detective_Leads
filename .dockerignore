@@ -4,6 +4,8 @@
 !Dockerfile
 !requirements.txt
 !sellbird.yaml
+!LICENSE
+!NOTICE
 !sellbird/
 !sellbird/**
 !prompts/

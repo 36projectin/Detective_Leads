@@ -44,13 +44,15 @@ def test_every_old_tab_is_still_a_screen_inside_one_of_the_seven_places():
         assert f'<div id="{screen}" class="section' in html, screen
 
 
-def test_the_logo_is_the_signature_file_not_typed_text(client):
+def test_the_logo_is_our_own_mark_with_the_name(client):
     html = client.get("/").text
     assert "<span>sellbird</span>" not in html
-    assert 'class="logo"' in html
-    svg = client.get("/static/sellbird-signature.svg")
+    assert 'class="logo" role="img" aria-label="Detective Leads"' in html
+    assert 'rel="icon"' in html and "/static/mark.svg" in html
+    svg = client.get("/static/mark.svg")
     assert svg.status_code == 200 and svg.headers["content-type"].startswith("image/svg+xml")
-    assert "sellbird-signature.svg" in client.get("/static/app.css").text
+    assert "/static/mark.svg" in client.get("/static/app.css").text
+    assert not list(WEB.glob("sellbird-*.svg"))
 
 
 def test_the_layout_sizes_to_its_own_frame():

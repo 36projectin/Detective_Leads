@@ -9,7 +9,9 @@ list tracked with SQLite's ``PRAGMA user_version`` so existing user DBs
 upgrade cleanly in place.
 """
 
+import hashlib
 import json
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -66,7 +68,7 @@ FREE_MAIL_DOMAINS = frozenset({
     "mac.com", "proton.me", "protonmail.com", "gmx.com", "gmx.de", "web.de",
     "mail.com", "zoho.com", "yandex.com", "yandex.ru", "qq.com", "163.com",
     "comcast.net", "att.net", "verizon.net", "sbcglobal.net", "bellsouth.net",
-    "cox.net", "charter.net", "hey.com", "fastmail.com", "pm.me", "rr.com",
+    "rediffmail.com", "yahoo.co.in", "yahoo.in", "cox.net", "charter.net", "hey.com", "fastmail.com", "pm.me", "rr.com",
     "earthlink.net", "frontier.com", "frontiernet.net", "windstream.net",
     "centurylink.net", "optonline.net", "roadrunner.com", "juno.com",
     "netzero.net", "mindspring.com", "embarqmail.com", "suddenlink.net",
@@ -121,7 +123,7 @@ MOVED_BACK_PREFIXES = (RECHECK_PREFIX, UNKNOWN_HOLD_PREFIX)
 # dashboard never offers a second one by hand.
 MAYBE_SENT_PREFIX = "may have gone out: "
 STALE_SENDING_ERROR = (
-    MAYBE_SENT_PREFIX + "Sellbird stopped in the middle of sending it; check "
+    MAYBE_SENT_PREFIX + "Detective Leads stopped in the middle of sending it; check "
     "your Sent folder before emailing them again"
 )
 # A claimed email still not finished after this long was cut off mid-send (a
@@ -679,6 +681,82 @@ MIGRATIONS: list[str] = [
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, approved_at TIMESTAMP, posted_at TIMESTAMP);
     CREATE INDEX IF NOT EXISTS idx_social_posts_status ON social_posts(status, created_at);
     """,
+    # ── v24: published contacts and calls ──
+    # company_contacts: every business phone (E.164) and email a company
+    # publishes, with the page it came from. A company needs no person and
+    # no email to be kept. company_calls: why to call, and what came of it.
+    """
+    CREATE TABLE IF NOT EXISTS company_contacts (
+      company_id TEXT NOT NULL REFERENCES companies(id), kind TEXT NOT NULL, value TEXT NOT NULL,
+      source_url TEXT DEFAULT '', checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (company_id, kind, value));
+    CREATE INDEX IF NOT EXISTS idx_company_contacts_value ON company_contacts(kind, value);
+    CREATE TABLE IF NOT EXISTS company_calls (
+      company_id TEXT PRIMARY KEY REFERENCES companies(id), status TEXT DEFAULT 'not called',
+      notes TEXT DEFAULT '', reason TEXT DEFAULT '', reason_code TEXT DEFAULT '',
+      site_read_at TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+    """,
+    # ── v25: follow-ups ──
+    # When to get back to a business: ISO 8601 in UTC (+00:00), NULL for none.
+    """
+    ALTER TABLE company_calls ADD COLUMN follow_up_at TEXT DEFAULT NULL;
+    """,
+    # ── v26: WhatsApp, and messages that go on their own ──
+    # channel is 'sms' or 'whatsapp'. A WhatsApp template message keeps its
+    # Twilio SID and filled variables (JSON). approved_by is 'you' or
+    # 'autopilot' ('' before this, when only a person could approve).
+    """
+    ALTER TABLE texts ADD COLUMN channel TEXT DEFAULT 'sms';
+    ALTER TABLE texts ADD COLUMN template TEXT DEFAULT '';
+    ALTER TABLE texts ADD COLUMN template_variables TEXT DEFAULT '';
+    ALTER TABLE texts ADD COLUMN approved_by TEXT DEFAULT '';
+    -- The texting agent (sellbird.text_agent). purpose is why it wrote one
+    -- ('first', 'reply', 'followup', 'chaser'); needs_agent marks a message
+    -- in that it hasn't read; follow_up_by is 'agent' on a follow-up date it
+    -- set and may act on, '' on anyone else's.
+    ALTER TABLE texts ADD COLUMN purpose TEXT DEFAULT '';
+    ALTER TABLE texts ADD COLUMN needs_agent INTEGER DEFAULT 0;
+    ALTER TABLE texts ADD COLUMN agent_tries INTEGER DEFAULT 0;
+    ALTER TABLE company_calls ADD COLUMN follow_up_by TEXT DEFAULT '';
+    -- held_at marks a message in that waits for a person (it may be an opt-out,
+    -- or a complaint); the agent writes no more to that number until one acts.
+    -- person_at is when a person last saved a call row, status_person_at and
+    -- date_person_at when they last changed its status or follow-up date ('' on
+    -- what Sellbird wrote). Until now only people wrote them.
+    ALTER TABLE texts ADD COLUMN held_at TEXT DEFAULT '';
+    ALTER TABLE company_calls ADD COLUMN person_at TEXT DEFAULT '';
+    ALTER TABLE company_calls ADD COLUMN status_person_at TEXT DEFAULT '';
+    ALTER TABLE company_calls ADD COLUMN date_person_at TEXT DEFAULT '';
+    UPDATE company_calls SET status_person_at = updated_at WHERE status NOT IN ('', 'not called');
+    UPDATE company_calls SET date_person_at = updated_at WHERE follow_up_at IS NOT NULL;
+    """,
+    # ── v27: a hand-over that leaves a person's date alone ──
+    # hold_at is when Sellbird handed a business to a person; the call list
+    # shows it due from then. Any save by a person clears it.
+    """
+    ALTER TABLE company_calls ADD COLUMN hold_at TEXT DEFAULT '';
+    """,
+    # ── v28: the link to a shop CRM (sellbird.crm_link) ──
+    # crm_outbox holds each message until the CRM accepts it (then it is
+    # deleted) or rejects it (then it is kept). crm_sent is a digest of what
+    # was last queued, so only new or changed things are sent. crm_work makes
+    # each piece of work happen once; paid_at is when a search that may have
+    # spent money started (crm.max_daily_spend). crm_found is the search that
+    # found a business.
+    """
+    CREATE TABLE IF NOT EXISTS crm_outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE, type TEXT NOT NULL, key TEXT NOT NULL, data_json TEXT NOT NULL,
+      at TEXT NOT NULL, status TEXT DEFAULT 'waiting', reason TEXT DEFAULT '');
+    CREATE INDEX IF NOT EXISTS idx_crm_outbox_key ON crm_outbox(type, key);
+    CREATE TABLE IF NOT EXISTS crm_sent (type TEXT NOT NULL, key TEXT NOT NULL,
+      digest TEXT NOT NULL, PRIMARY KEY (type, key));
+    CREATE TABLE IF NOT EXISTS crm_work (id TEXT PRIMARY KEY, type TEXT NOT NULL,
+      data_json TEXT DEFAULT '{}', status TEXT NOT NULL, update_json TEXT DEFAULT '',
+      paid_at TEXT DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS crm_rev (type TEXT NOT NULL, key TEXT NOT NULL,
+      rev INTEGER NOT NULL, PRIMARY KEY (type, key));
+    CREATE TABLE IF NOT EXISTS crm_found (company_id TEXT PRIMARY KEY, work_id TEXT NOT NULL);
+    """,
 ]
 
 # The deal on a person (set_deal) and the agent's request log.
@@ -712,6 +790,19 @@ _CONVERSATION_COLUMNS = frozenset({
     "prospect_id", "campaign_id", "channel",
     "thread_json", "intent", "stage", "status", "mailbox_id",
 })
+
+
+_CALL_COLUMNS = frozenset({"status", "notes", "reason", "reason_code", "site_read_at", "follow_up_at",
+                           "follow_up_by", "hold_at"})
+
+_LEGAL_WORDS = frozenset({"the", "m", "s", "ms", "pvt", "private", "ltd", "limited", "llp", "llc", "inc"})
+
+
+def _name_area_key(name: str, area: str) -> tuple[str, str]:
+    """("Acme Forge Pvt. Ltd.", "Springfield, IL") -> ("acmeforge", "springfield")."""
+    words = re.findall(r"[^\W_]+", (name or "").lower().replace("&", " and "))
+    return ("".join(w for w in words if w not in _LEGAL_WORDS),
+            (area or "").split(",")[0].strip().lower())
 
 
 class StateManager:
@@ -900,6 +991,125 @@ class StateManager:
             ) as cursor:
                 row = await cursor.fetchone()
                 return self._company_from_row(row) if row else None
+
+    # ── Published contacts and calls ──
+
+    async def match_company(self, phones=(), domain: str = "", name: str = "",
+                            area: str = "") -> str:
+        """The id of a company already on file, or "": matched by phone
+        (E.164), then website, then name with area."""
+        async with self._connect() as db:
+            for phone in phones:
+                async with db.execute(
+                        "SELECT company_id FROM company_contacts WHERE kind = 'phone' AND value = ? "
+                        "ORDER BY checked_at, company_id LIMIT 1", (phone,)) as cursor:
+                    if row := await cursor.fetchone():
+                        return row[0]
+            if domain:
+                async with db.execute("SELECT id FROM companies WHERE domain = ?",
+                                      (_norm(domain),)) as cursor:
+                    if row := await cursor.fetchone():
+                        return row[0]
+            key = _name_area_key(name, area)
+            if all(key):
+                async with db.execute("SELECT id, name, location FROM companies "
+                                      "ORDER BY created_at, id") as cursor:
+                    async for cid, other, location in cursor:
+                        if _name_area_key(other, location) == key:
+                            return cid
+        return ""
+
+    async def add_company_contact(self, company_id: str, kind: str, value: str,
+                                  source_url: str = "") -> None:
+        """Record a published phone or email. Seen again, its date is
+        refreshed; the page it was first found on is kept."""
+        async with self._connect() as db:
+            await db.execute(
+                "INSERT INTO company_contacts (company_id, kind, value, source_url, checked_at) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(company_id, kind, value) DO UPDATE SET "
+                "checked_at = excluded.checked_at, source_url = "
+                "CASE WHEN source_url = '' THEN excluded.source_url ELSE source_url END",
+                (company_id, kind, value, source_url, _utcnow().isoformat()))
+            await db.commit()
+
+    async def set_company_website(self, company_id: str, domain: str, website: str) -> None:
+        """Fill in the website of a company that was found without one."""
+        async with self._connect() as db:
+            await db.execute(
+                "UPDATE OR IGNORE companies SET domain = ?, website = ?, updated_at = ? "
+                "WHERE id = ? AND COALESCE(domain, '') = ''",
+                (_norm(domain), website, _utcnow().isoformat(), company_id))
+            await db.commit()
+
+    async def published_contacts(self) -> dict[str, list[dict]]:
+        """{company_id: its published phones and emails, oldest first}."""
+        out: dict[str, list[dict]] = {}
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute("SELECT * FROM company_contacts ORDER BY rowid") as cursor:
+                async for row in cursor:
+                    out.setdefault(row["company_id"], []).append(dict(row))
+        return out
+
+    async def listed_companies(self) -> list[Company]:
+        """Companies added from a list, or with a published contact on file."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                    "SELECT * FROM companies WHERE source = 'list' OR id IN "
+                    "(SELECT company_id FROM company_contacts) ORDER BY created_at, id") as cursor:
+                return [self._company_from_row(r) for r in await cursor.fetchall()]
+
+    async def set_call(self, company_id: str, *, by: str = "you", **fields) -> None:
+        """Update a company's call record; fields left out keep their value.
+        A status of "do not contact" is never replaced, whoever writes. A
+        new status, note or follow-up date makes the date a person's, unless
+        ``follow_up_by`` says otherwise.
+
+        ``by`` is "sellbird" when nobody typed it. A person's write is stamped
+        (person_at, and status_person_at or date_person_at for what it
+        changed), so Sellbird knows not to write over it, and clears a hold."""
+        touched = fields.keys() & {"status", "notes", "follow_up_at", "hold_at"}
+        if touched:
+            fields.setdefault("follow_up_by", "")
+        unknown = set(fields) - _CALL_COLUMNS
+        if unknown or not fields:
+            raise ValueError(f"unknown call fields: {sorted(unknown)}")
+        now = _utcnow().isoformat()
+        stamp = now if by != "sellbird" else ""
+        if touched and stamp:
+            fields["person_at"] = now
+            fields.setdefault("hold_at", "")      # they have seen it
+        updates, extra = [], []
+        for n in (*sorted(fields), "updated_at"):
+            updates.append("status = CASE WHEN company_calls.status = 'do not contact' "
+                           "THEN company_calls.status ELSE excluded.status END" if n == "status"
+                           else f"{n} = excluded.{n}")
+        # On a new row, only a status or date that says something is stamped.
+        for column, watched, given in (
+                ("status_person_at", "status", fields.get("status") not in ("", "not called")),
+                ("date_person_at", "follow_up_at", bool(fields.get("follow_up_at")))):
+            if watched in fields:
+                fields[column] = stamp if given else ""
+                updates.append(f"{column} = CASE WHEN company_calls.{watched} IS NOT excluded.{watched} "
+                               f"THEN ? ELSE company_calls.{column} END")
+                extra.append(stamp)
+        names = sorted(fields)
+        async with self._connect() as db:
+            await db.execute(
+                f"INSERT INTO company_calls (company_id, {', '.join(names)}, updated_at) "
+                f"VALUES ({', '.join('?' * (len(names) + 2))}) ON CONFLICT(company_id) DO UPDATE SET "
+                + ", ".join(updates),
+                (company_id, *(fields[n] for n in names), now, *extra))
+            await db.commit()
+
+    async def get_calls(self, company_id: str | None = None) -> dict[str, dict]:
+        """{company_id: its call record}, for one company when it is given."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            where, args = (" WHERE company_id = ?", (company_id,)) if company_id else ("", ())
+            async with db.execute(f"SELECT * FROM company_calls{where}", args) as cursor:
+                return {r["company_id"]: dict(r) for r in await cursor.fetchall()}
 
     async def get_contacts_for_company(self, company_id: str) -> list[Prospect]:
         async with self._connect() as db:
@@ -1092,6 +1302,12 @@ class StateManager:
             async with db.execute("SELECT reason FROM phone_blocks WHERE phone = ?", (phone,)) as cursor:
                 row = await cursor.fetchone()
         return (row[0] or "manual") if row else ""
+
+    async def blocked_phones(self) -> set[str]:
+        """Every number that may not be contacted."""
+        async with self._connect() as db:
+            async with db.execute("SELECT phone FROM phone_blocks") as cursor:
+                return {row[0] for row in await cursor.fetchall()}
 
     async def get_phone_blocks(self, limit: int = 200) -> list[dict]:
         async with self._connect() as db:
@@ -1344,14 +1560,18 @@ class StateManager:
 
     async def add_text(self, *, phone: str, direction: str, body: str, status: str,
                        prospect_id: str = "", drafted_by: str = "", provider_sid: str = "",
-                       created_at: str | None = None) -> str:
+                       created_at: str | None = None, channel: str = "sms", template: str = "",
+                       template_variables: str = "", approved_by: str = "", error: str = "",
+                       purpose: str = "", needs_agent: bool = False, held: bool = False) -> str:
         text_id = _new_id()
         async with self._connect() as db:
             await db.execute(
                 "INSERT INTO texts (id, prospect_id, phone, direction, body, status, drafted_by, "
-                "provider_sid, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "provider_sid, created_at, channel, template, template_variables, approved_by, error, "
+                "purpose, needs_agent, held_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (text_id, prospect_id or "", phone, direction, body, status, drafted_by, provider_sid,
-                 created_at or _utcnow().isoformat()))
+                 created_at or _utcnow().isoformat(), channel, template, template_variables,
+                 approved_by, error, purpose, int(needs_agent), _utcnow().isoformat() if held else ""))
             await db.commit()
         return text_id
 
@@ -1376,7 +1596,7 @@ class StateManager:
         return dict(row) if row else None
 
     async def update_text(self, text_id: str, **fields) -> None:
-        allowed = {"status", "error", "body", "provider_sid", "sent_at"}
+        allowed = {"status", "error", "body", "provider_sid", "sent_at", "approved_by", "purpose"}
         cols = [k for k in fields if k in allowed]
         if not cols:
             return
@@ -1385,26 +1605,67 @@ class StateManager:
                              (*[fields[c] for c in cols], text_id))
             await db.commit()
 
-    async def set_text_status(self, text_id: str, new: str, *, only_from: tuple[str, ...]) -> bool:
-        """Move one text between statuses, only when it is in one of ``only_from``."""
+    async def set_text_status(self, text_id: str, new: str, *, only_from: tuple[str, ...],
+                              approved_by: str | None = None) -> bool:
+        """Move one text between statuses, only when it is in one of ``only_from``.
+        ``approved_by`` records who approved it. A person approving one
+        ("you") has acted on a number held for them."""
         marks = ",".join("?" * len(only_from))
+        who = "" if approved_by is None else ", approved_by = ?"
+        values = (new,) if approved_by is None else (new, approved_by)
         async with self._connect() as db:
             cursor = await db.execute(
-                f"UPDATE texts SET status = ?, error = '' WHERE id = ? AND direction = 'out' "
-                f"AND status IN ({marks})", (new, text_id, *only_from))
+                f"UPDATE texts SET status = ?, error = ''{who} WHERE id = ? AND direction = 'out' "
+                f"AND status IN ({marks})", (*values, text_id, *only_from))
+            moved = cursor.rowcount == 1
+            if moved and approved_by == "you":
+                await db.execute("UPDATE texts SET held_at = '' WHERE held_at != '' "
+                                 "AND phone = (SELECT phone FROM texts WHERE id = ?)", (text_id,))
+            await db.commit()
+            return moved
+
+    async def claim_text(self, text_id: str, *, sent_at: str | None = None, day_start: str = "",
+                         daily_limit: int | None = None) -> bool:
+        """approved -> sending, once: the caller that wins sends it. With
+        ``daily_limit``, only while fewer than that many messages have gone
+        since ``day_start``; counted in the same statement, so two processes
+        sending at once can't both take the last place."""
+        sql = ("UPDATE texts SET status = 'sending', error = '', sent_at = ? "
+               "WHERE id = ? AND direction = 'out' AND status = 'approved'")
+        params: list = [sent_at or _utcnow().isoformat(), text_id]
+        if daily_limit is not None:
+            sql += (" AND (SELECT COUNT(*) FROM texts WHERE direction = 'out' "
+                    "AND status IN ('sending', 'sent') AND sent_at >= ?) < ?")
+            params += [day_start, daily_limit]
+        async with self._connect() as db:
+            cursor = await db.execute(sql, params)
             await db.commit()
             return cursor.rowcount == 1
 
-    async def claim_text(self, text_id: str) -> bool:
-        """approved -> sending, once: the caller that wins sends it."""
-        return await self.set_text_status(text_id, "sending", only_from=("approved",))
+    async def requeue_autopilot_texts(self, reason: str) -> int:
+        """Texting autopilot is off: what it approved that hasn't gone waits
+        for you. Returns how many."""
+        async with self._connect() as db:
+            cursor = await db.execute(
+                "UPDATE texts SET status = 'pending_review', approved_by = '', error = ? "
+                "WHERE status = 'approved' AND approved_by = 'autopilot'", (reason,))
+            await db.commit()
+            return cursor.rowcount
 
-    async def has_texted(self, phone: str) -> bool:
+    async def has_texted(self, phone: str, channel: str = "sms") -> bool:
         async with self._connect() as db:
             async with db.execute(
-                    "SELECT 1 FROM texts WHERE phone = ? AND direction = 'out' AND status = 'sent' LIMIT 1",
-                    (phone,)) as cursor:
+                    "SELECT 1 FROM texts WHERE phone = ? AND channel = ? AND direction = 'out' "
+                    "AND status = 'sent' LIMIT 1", (phone, channel)) as cursor:
                 return await cursor.fetchone() is not None
+
+    async def last_inbound_text_at(self, phone: str, channel: str) -> str:
+        """When they last wrote on this channel (naive UTC, ISO), or ''."""
+        async with self._connect() as db:
+            async with db.execute(
+                    "SELECT MAX(created_at) FROM texts WHERE phone = ? AND channel = ? "
+                    "AND direction = 'in'", (phone, channel)) as cursor:
+                return (await cursor.fetchone())[0] or ""
 
     async def text_exists(self, provider_sid: str) -> bool:
         async with self._connect() as db:
@@ -1412,13 +1673,119 @@ class StateManager:
                                   (provider_sid,)) as cursor:
                 return await cursor.fetchone() is not None
 
-    async def cancel_texts_for(self, phone: str, reason: str) -> int:
+    async def cancel_texts_for(self, phone: str, reason: str, channel: str = "") -> int:
+        """Cancel what is queued for a number: on one ``channel``, or on all."""
+        sql = ("UPDATE texts SET status = 'cancelled', error = ? WHERE phone = ? AND direction = 'out' "
+               "AND status IN ('pending_review', 'approved')")
+        params = [reason, phone]
+        if channel:
+            sql, params = sql + " AND channel = ?", params + [channel]
         async with self._connect() as db:
-            cursor = await db.execute(
-                "UPDATE texts SET status = 'cancelled', error = ? WHERE phone = ? AND direction = 'out' "
-                "AND status IN ('pending_review', 'approved')", (reason, phone))
+            cursor = await db.execute(sql, params)
             await db.commit()
             return cursor.rowcount
+
+    # ── Numbers that wait for a person, and messages they overtook ──
+
+    async def hold_queued_texts(self, phone: str, reason: str) -> int:
+        """Everything queued for a number waits for a person again."""
+        async with self._connect() as db:
+            cursor = await db.execute(
+                "UPDATE texts SET status = 'pending_review', approved_by = '', error = ? "
+                "WHERE phone = ? AND direction = 'out' AND status IN ('pending_review', 'approved')",
+                (reason, phone))
+            await db.commit()
+            return cursor.rowcount
+
+    async def hold_for_person(self, text_ids: list[str]) -> None:
+        """These messages in need a person before anything more is written back."""
+        marks = ",".join("?" * len(text_ids))
+        async with self._connect() as db:
+            await db.execute(f"UPDATE texts SET held_at = ? WHERE id IN ({marks})",
+                             (_utcnow().isoformat(), *text_ids))
+            await db.commit()
+
+    async def held_for_person(self, phone: str, company_ids=()) -> bool:
+        """Is this number waiting for a person? Approving a message to it, or
+        saving its business on the call list, ends that."""
+        rows = await self._text_rows(
+            "SELECT MAX(held_at) AS at FROM texts WHERE phone = ? AND held_at != ''", (phone,))
+        at = rows[0]["at"]
+        if not at:
+            return False
+        calls = [await self.get_calls(c) for c in company_ids]
+        return not any((row.get("person_at") or "") > at for found in calls for row in found.values())
+
+    async def inbound_after(self, text_id: str, phones) -> bool:
+        """Did anyone at ``phones`` write after this message was queued? By the
+        order the rows were saved, so their clock and ours don't have to agree."""
+        marks = ",".join("?" * len(phones))
+        return bool(await self._text_rows(
+            "SELECT 1 FROM texts i JOIN texts o ON o.id = ? "
+            f"WHERE i.phone IN ({marks}) AND i.direction = 'in' AND i.rowid > o.rowid LIMIT 1",
+            (text_id, *phones)))
+
+    # ── What the texting agent reads (sellbird.text_agent) ──
+
+    async def _text_rows(self, sql: str, args=()) -> list[dict]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(sql, args) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+
+    async def prospect_phones(self) -> list[tuple[str, str]]:
+        """(company id, phone as stored) for everyone with both."""
+        rows = await self._text_rows(
+            "SELECT company_id, phone FROM prospects WHERE phone != '' AND company_id != ''")
+        return [(r["company_id"], r["phone"]) for r in rows]
+
+    async def texts_awaiting_agent(self) -> list[dict]:
+        """Messages in that the agent hasn't read, oldest first."""
+        return await self._text_rows(
+            "SELECT * FROM texts WHERE direction = 'in' AND needs_agent = 1 ORDER BY created_at, rowid")
+
+    async def awaits_agent(self, phone: str) -> bool:
+        return bool(await self._text_rows(
+            "SELECT 1 FROM texts WHERE phone = ? AND direction = 'in' AND needs_agent = 1 LIMIT 1", (phone,)))
+
+    async def count_agent_try(self, text_ids: list[str]) -> int:
+        """The agent failed to read these: count it, and return the most tries any has had."""
+        marks = ",".join("?" * len(text_ids))
+        async with self._connect() as db:
+            await db.execute(f"UPDATE texts SET agent_tries = agent_tries + 1 WHERE id IN ({marks})", text_ids)
+            await db.commit()
+            async with db.execute(f"SELECT MAX(agent_tries) FROM texts WHERE id IN ({marks})",
+                                  text_ids) as cursor:
+                return (await cursor.fetchone())[0] or 0
+
+    async def agent_read_texts(self, text_ids: list[str]) -> None:
+        marks = ",".join("?" * len(text_ids))
+        async with self._connect() as db:
+            await db.execute(f"UPDATE texts SET needs_agent = 0 WHERE id IN ({marks})", text_ids)
+            await db.commit()
+
+    async def texts_with(self, phone: str) -> list[dict]:
+        """Every message to and from a number, oldest first."""
+        return await self._text_rows("SELECT * FROM texts WHERE phone = ? ORDER BY created_at, rowid", (phone,))
+
+    async def texted_phones(self) -> set[str]:
+        """Numbers with any message at all, either way, whatever became of it."""
+        return {r["phone"] for r in await self._text_rows("SELECT DISTINCT phone FROM texts")}
+
+    async def agent_texts(self, *statuses: str) -> list[dict]:
+        """What the agent wrote that is in one of ``statuses``, oldest first."""
+        marks = ",".join("?" * len(statuses))
+        return await self._text_rows(
+            "SELECT * FROM texts WHERE direction = 'out' AND drafted_by = 'sellbird' "
+            f"AND status IN ({marks}) ORDER BY created_at, rowid", statuses)
+
+    async def count_agent_outreach(self, day_start: str) -> int:
+        """Messages the agent started (not replies) that wait to go, or were written today."""
+        rows = await self._text_rows(
+            "SELECT COUNT(*) AS n FROM texts WHERE drafted_by = 'sellbird' "
+            "AND purpose IN ('first', 'followup', 'chaser', 'chaser_done') "
+            "AND (status IN ('pending_review', 'approved', 'sending') OR created_at >= ?)", (day_start,))
+        return rows[0]["n"]
 
     # ── Events (sellbird.events) ──
 
@@ -1622,7 +1989,7 @@ class StateManager:
                 " FROM conversations WHERE prospect_id = ? ORDER BY created_at", (prospect_id,))
             phone = person.get("phone") or ""
             texts = await rows(
-                "SELECT id, direction, body, status, error, created_at, sent_at FROM texts"
+                "SELECT id, channel, direction, body, status, error, created_at, sent_at FROM texts"
                 " WHERE prospect_id = ? OR (phone != '' AND phone = ?) ORDER BY created_at, rowid",
                 (prospect_id, phone))
             consents = await rows(
@@ -1671,6 +2038,13 @@ class StateManager:
                              (source, _utcnow().isoformat(), prospect_id))
             await db.commit()
         return source
+
+    async def has_recorded_booking(self, company_id: str) -> bool:
+        """A meeting with someone at this company that a person (or their
+        agent) recorded, not one taken from what was written in a reply."""
+        return bool(company_id) and bool(await self._text_rows(
+            "SELECT 1 FROM meetings m JOIN prospects p ON p.id = m.prospect_id "
+            "WHERE p.company_id = ? AND m.recorded_by != 'sellbird' LIMIT 1", (company_id,)))
 
     async def record_booking(self, prospect_id: str, *, starts_at: str | None = None,
                              note: str = "", by: str = "you") -> dict | None:
@@ -2203,18 +2577,23 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
-    async def approve_outbox(self, item_id: str | None = None) -> int:
+    async def approve_outbox(self, item_id: str | None = None,
+                             expected: tuple[str, str, str] | None = None) -> int:
         """Approve one pending item, or ALL pending when item_id is None.
 
         A human's approval (dashboard or CLI): marked approved_by 'you', so
         the autopilot review (gate.autopilot_review) doesn't hold it again,
-        and any reason it was held is cleared."""
+        and any reason it was held is cleared. ``expected`` is the (to, subject,
+        body) a person elsewhere saw (the CRM): the item is approved only if it
+        still says that and isn't held for review, all in one step."""
         async with self._connect() as db:
             if item_id:
+                same = (" AND to_email = ? AND subject = ? AND body = ? "
+                        f"AND COALESCE(error, '') NOT LIKE '{HELD_FOR_REVIEW}%'") if expected else ""
                 cursor = await db.execute(
                     "UPDATE outbox SET status = 'approved', approved_by = 'you', error = '', "
-                    "updated_at = ? WHERE id = ? AND status = 'pending_review'",
-                    (_utcnow().isoformat(), item_id),
+                    "updated_at = ? WHERE id = ? AND status = 'pending_review'" + same,
+                    (_utcnow().isoformat(), item_id, *(expected or ())),
                 )
             else:
                 # Not the ones autopilot held for a look (possible planted
@@ -2316,6 +2695,85 @@ class StateManager:
             )
             await db.commit()
             return cursor.rowcount
+
+    async def cancel_outbox_to(self, email: str, reason: str) -> int:
+        """Cancel everything still queued to one address."""
+        async with self._connect() as db:
+            cursor = await db.execute(
+                "UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
+                "WHERE lower(to_email) = ? AND status IN ('pending_review', 'approved')",
+                (reason, _utcnow().isoformat(), _norm(email)))
+            await db.commit()
+            return cursor.rowcount
+
+    # ── The link to a shop CRM (sellbird.crm_link) ──
+
+    async def crm_queue(self, kind: str, key: str, data: dict, at: str, digest: str = "") -> None:
+        """Queue one message. One still waiting for the same thing is replaced,
+        keeping its place in line (a work update moves to the end, after what
+        the work produced). ``digest`` records what was queued. Leads and
+        drafts carry ``rev``, which only ever goes up, a new pairing included;
+        it starts from the time, so it still does after this database is put
+        back from an older copy. A reply or a meeting keeps the same message id
+        each time it is queued, so the CRM doesn't list it twice after
+        connecting again."""
+        async with self._connect() as db:
+            if kind in ("lead.upsert", "draft.upsert"):
+                await db.execute("INSERT INTO crm_rev (type, key, rev) VALUES (?, ?, ?) "
+                                 "ON CONFLICT (type, key) DO UPDATE SET rev = max(rev + 1, excluded.rev)",
+                                 (kind, key, int(_utcnow().timestamp() * 1000)))
+                async with db.execute("SELECT rev FROM crm_rev WHERE type = ? AND key = ?",
+                                      (kind, key)) as cursor:
+                    data = {**data, "rev": (await cursor.fetchone())[0]}
+            message_id = uuid.uuid4().hex
+            if kind in ("lead.reply", "lead.meeting"):
+                message_id = hashlib.sha256(
+                    json.dumps([kind, key, data], sort_keys=True).encode()).hexdigest()[:32]
+            row = ("m_" + message_id, json.dumps(data), at)
+            if kind == "work.update":
+                await db.execute("DELETE FROM crm_outbox WHERE type = ? AND key = ? AND status = 'waiting'",
+                                 (kind, key))
+            cursor = await db.execute(
+                "UPDATE OR REPLACE crm_outbox SET id = ?, data_json = ?, at = ? "
+                "WHERE type = ? AND key = ? AND status = 'waiting'", (*row, kind, key))
+            if not cursor.rowcount:
+                await db.execute("INSERT OR REPLACE INTO crm_outbox (id, data_json, at, type, key) "
+                                 "VALUES (?, ?, ?, ?, ?)", (*row, kind, key))
+            if digest:
+                await db.execute("INSERT OR REPLACE INTO crm_sent (type, key, digest) VALUES (?, ?, ?)",
+                                 (kind, key, digest))
+            await db.commit()
+
+    async def crm_rows(self, sql: str, args: tuple = ()) -> list[dict]:
+        """A read for sellbird.crm_link."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(sql, args) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+
+    async def crm_write(self, sql: str, args: tuple = ()) -> int:
+        """A write to a crm_ table. Returns how many rows changed."""
+        async with self._connect() as db:
+            cursor = await db.execute(sql, args)
+            await db.commit()
+            return cursor.rowcount
+
+    async def crm_resend(self) -> None:
+        """Send again: every lead, the never-contact list and the drafts still
+        waiting. The digests are blanked, not deleted: what the CRM already
+        knows about still counts."""
+        await self.crm_write(
+            "UPDATE crm_sent SET digest = '' WHERE type IN ('lead.upsert', 'contact.blocked') "
+            "OR (type = 'draft.upsert' AND key IN (SELECT id FROM outbox WHERE status = 'pending_review'))")
+
+    async def crm_reset(self) -> None:
+        """A new pairing: everything is sent again. Work already done stays
+        done."""
+        async with self._connect() as db:
+            await db.execute("DELETE FROM crm_outbox")
+            await db.execute("DELETE FROM crm_sent")
+            await db.execute("DELETE FROM settings WHERE key LIKE 'crm\\_%' ESCAPE '\\'")
+            await db.commit()
 
     # ── Suppressions: addresses and domains never emailed ──
 

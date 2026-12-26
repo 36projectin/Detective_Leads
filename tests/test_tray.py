@@ -103,16 +103,16 @@ def test_the_menu_follows_the_loop_and_sending(setup):
     status = c.status()
     assert (status.dashboard, status.loop) == ("running", "stopped")
     labels = [r.label for r in tray.menu_items(status, False)]
-    assert "Start Sellbird" in labels and "Pause sending" in labels
+    assert "Start Detective Leads" in labels and "Pause sending" in labels
 
-    assert c.start_loop() == "Sellbird started."
+    assert c.start_loop() == "Detective Leads started."
     assert c.pause_sending() == "Sending is paused."
     status = c.status()
     assert tray.state_label(status) == "running, sending paused"
     assert tray.icon_state(status) == "paused"
     labels = [r.label for r in tray.menu_items(status, True)]
-    assert "Stop Sellbird" in labels and "Resume sending" in labels
-    assert c.resume_sending() == "Sending resumed." and c.stop_loop() == "Sellbird stopped."
+    assert "Stop Detective Leads" in labels and "Resume sending" in labels
+    assert c.resume_sending() == "Sending resumed." and c.stop_loop() == "Detective Leads stopped."
     posts = [r for r in fake.requests if r.method == "POST"]
     assert all(r.headers["authorization"] == f"Bearer {fake.token}" for r in posts)
 
@@ -158,10 +158,10 @@ def test_actions_run_off_the_menu_thread_and_refresh(setup):
                        ui=lambda fn: None)
     app.refresh()
     items = app.menu_items()
-    start = next(i for i in items if i.label == "Start Sellbird")
+    start = next(i for i in items if i.label == "Start Detective Leads")
     start.action(None, start)
     assert fake.running and ran
-    assert any(i.label == "Stop Sellbird" for i in app.menu_items())
+    assert any(i.label == "Stop Detective Leads" for i in app.menu_items())
 
 
 def test_no_tray_without_pystray(tmp_path, monkeypatch):
@@ -183,7 +183,7 @@ def test_status_prints_no_link_or_token(setup, capsys):
     cmd_tray(argparse.Namespace(status=True, port=5600), data_dir=data,
              transport=httpx.MockTransport(fake.handler))
     out = capsys.readouterr().out
-    assert "Sellbird: stopped" in out and fake.token not in out and "http" not in out
+    assert "Detective Leads: stopped" in out and fake.token not in out and "http" not in out
 
 
 @pytest.mark.skipif(__import__("sys").platform == "win32", reason="POSIX modes")
@@ -196,19 +196,20 @@ def test_the_start_log_is_owner_only(tmp_path, monkeypatch):
     assert os.stat(log).st_mode & 0o777 == 0o600
 
 
-def test_icon_is_the_bird_with_a_state_dot():
+def test_icon_is_the_magnifying_glass_with_a_state_dot():
     pytest.importorskip("PIL")
     from sellbird.desktop.tray import COLORS, make_icon
 
-    for dark, bird in ((True, (255, 255, 255)), (False, (29, 29, 31))):
+    for dark, glass in ((True, (255, 255, 255)), (False, (29, 29, 31))):
         image = make_icon("running", dark)
         assert image.size == (64, 64)
         pixels = [image.getpixel((x, y)) for x in range(64) for y in range(64)]
-        # the swallow is drawn in the bar's contrasting color, not one flat circle
-        assert sum(1 for p in pixels if p[3] > 200 and p[:3] == bird) > 200
+        # the glass is drawn in the bar's contrasting color, not one flat circle
+        assert sum(1 for p in pixels if p[3] > 200 and p[:3] == glass) > 200
         assert image.getpixel((0, 0))[3] == 0
+        assert image.getpixel((38, 26))[3] == 0         # clear between the rim and the dot
     for state, hex_ in COLORS.items():
-        dot = make_icon(state, True).getpixel((47, 47))
+        dot = make_icon(state, True).getpixel((26, 26))
         want = tuple(int(hex_[i:i + 2], 16) for i in (1, 3, 5))
         assert all(abs(a - b) < 12 for a, b in zip(dot[:3], want)), state
 
@@ -222,6 +223,6 @@ def test_menubar_icon_is_drawn_at_retina_size():
     from sellbird.desktop.tray import MENUBAR_PT, menubar_png
 
     image = Image.open(io.BytesIO(menubar_png("running", True)))
-    # twice the point size, and wider than tall like the bird, not a 22px square
+    # twice the point size, so it is sharp on a retina screen
     assert image.size == (MENUBAR_PT[0] * 2, MENUBAR_PT[1] * 2)
-    assert image.size[0] > image.size[1]
+    assert 32 <= image.size[1] <= 44       # fits the 22pt menu bar

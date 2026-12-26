@@ -33,7 +33,7 @@ RUN test "$SELLBIRD_UID" -gt 0 && test "$SELLBIRD_GID" -gt 0 \
 COPY --chown=sellbird:sellbird sellbird/ sellbird/
 COPY --chown=sellbird:sellbird prompts/ prompts/
 COPY --chown=sellbird:sellbird skills/ skills/
-COPY --chown=sellbird:sellbird sellbird.yaml .
+COPY --chown=sellbird:sellbird sellbird.yaml LICENSE NOTICE ./
 
 USER sellbird
 ENV PATH="/home/sellbird/.local/bin:${PATH}"

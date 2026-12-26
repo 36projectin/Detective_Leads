@@ -12,7 +12,7 @@ def test_config_from_dict():
     """SellbirdConfig can be constructed from a dict (YAML-like)."""
     data = {
         "persona": {
-            "name": "Sellbird",
+            "name": "Detective Leads",
             "company": "Acme",
             "role": "BDR",
             "email": "sellbird@acme.com",
@@ -34,7 +34,7 @@ def test_config_from_dict():
         },
     }
     config = SellbirdConfig(**data)
-    assert config.persona.name == "Sellbird"
+    assert config.persona.name == "Detective Leads"
     assert config.product.name == "Widget"
     assert config.icp.industries == ["SaaS"]
     assert config.channels.email.max_daily_sends == 50  # default

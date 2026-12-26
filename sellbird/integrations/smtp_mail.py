@@ -118,6 +118,9 @@ class SmtpImapProvider(MailProvider):
     def is_configured(self) -> bool:
         return bool(self.smtp_host and self.smtp_user and self.smtp_pass)
 
+    async def own_address(self) -> str:
+        return self.identity.address or self.smtp_user
+
     async def send_email(
         self,
         to_email: str,

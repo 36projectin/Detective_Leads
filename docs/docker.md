@@ -1,4 +1,4 @@
-# Running Sellbird with Docker (Linux)
+# Running Detective Leads with Docker (Linux)
 
 Docker Compose runs the dashboard; start and stop the heartbeat from its
 Actions card. Host networking preserves the dashboard's loopback-only bind at
@@ -7,8 +7,8 @@ above on macOS or Windows. On a remote Linux host, reach the dashboard through
 an SSH tunnel rather than exposing its port to the network.
 
 ```bash
-git clone https://github.com/ethanplusai/sellbird.git
-cd sellbird
+git clone <this repository's address> detective-leads
+cd detective-leads
 
 # Create the credentials file only if you do not already have one.
 test -e .env || cp .env.example .env
@@ -30,7 +30,7 @@ Compose mounts the checkout directory at `/app`. Setup credentials, both YAML
 config files, training output, knowledge files, and `data/` remain in that
 checkout when containers are recreated. Directory mounting also permits atomic
 configuration saves; do not replace it with individual config-file mounts.
-Sellbird loads `.env` directly. Restart the container after editing credentials.
+Detective Leads loads `.env` directly. Restart the container after editing credentials.
 The checkout and Claude auth directory must be writable by the selected user.
 
 To train later, use `docker compose run --rm sellbird train <product-url>`;

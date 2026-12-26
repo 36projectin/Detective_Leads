@@ -33,7 +33,7 @@ from starlette.routing import Mount
 
 logger = logging.getLogger("sellbird.dashboard")
 
-from sellbird import agent_policy  # noqa: E402
+from sellbird import about, agent_policy  # noqa: E402
 from sellbird import dashboard_auth as auth  # noqa: E402
 from sellbird.paths import PACKAGE_ROOT, PROJECT_ROOT, is_checkout  # noqa: E402
 from sellbird import storage  # noqa: E402
@@ -62,7 +62,7 @@ def _resolve_config_file() -> Path:
 
 # No /docs, /redoc or /openapi.json: the API is for this UI only, and every
 # route except the static shell needs the token (see dashboard_auth).
-app = FastAPI(title="Sellbird Dashboard", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Detective Leads Dashboard", docs_url=None, redoc_url=None, openapi_url=None)
 token_store = auth.TokenStore(TOKEN_FILE)
 agent_token_store = auth.TokenStore(AGENT_TOKEN_FILE)
 # Sign-in codes for the agent's browser pane, and the sessions they open.
@@ -269,7 +269,7 @@ async def get_setup_status():
 
     # 1. Venv
     checks.append({
-        "id": "venv", "label": "Install Sellbird",
+        "id": "venv", "label": "Install Detective Leads",
         # An installed app (pipx) has no checkout venv to make.
         "done": (not is_checkout(PACKAGE_ROOT)) or (PACKAGE_ROOT / ".venv").is_dir(),
         "required": True,
@@ -296,12 +296,12 @@ async def get_setup_status():
         provider_done = _has("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET") and \
             (PROJECT_ROOT / "data" / "gmail_token.json").is_file()
         provider_help = ("Add your Google OAuth client ID and secret in Sending and keys, then sign "
-                         "in under Set up, Inboxes (or run 'sellbird gmail auth').")
+                         "in under Set up, Inboxes (or run 'detective-leads gmail auth').")
     elif provider == "microsoft":
         provider_done = _has("M365_CLIENT_ID") and \
             (PROJECT_ROOT / "data" / "m365_token.json").is_file()
         provider_help = ("Add your Microsoft 365 client and tenant IDs in Sending and keys, then sign "
-                         "in under Set up, Inboxes (or run 'sellbird microsoft auth').")
+                         "in under Set up, Inboxes (or run 'detective-leads microsoft auth').")
     elif provider == "smtp":
         provider_done = _has("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD")
         provider_help = "Enter your SMTP host, username, and password in Sending and keys."
@@ -326,7 +326,6 @@ async def get_setup_status():
         "help": "Add a Reoon (free 600/mo), ZeroBounce, or Hunter key in Sending and keys. "
                 "Without one, found emails stay 'guess' and are never sent.",
         "recommend": [recommended.job("verify")],
-        "disclosure": recommended.DISCLOSURE,
     })
 
     # 5. Config valid
@@ -341,19 +340,19 @@ async def get_setup_status():
         except Exception:
             pass
     checks.append({
-        "id": "config", "label": "Tell Sellbird about your company",
+        "id": "config", "label": "Tell Detective Leads about your company",
         "done": config_valid,
         "required": True,
-        "help": "What you sell and who you sell to. Fill in Your company, or ask your agent to train Sellbird on your website.",
+        "help": "What you sell and who you sell to. Fill in Your company, or ask your agent to train Detective Leads on your website.",
     })
 
     # 6. Product trained
     product_trained = (PROJECT_ROOT / "skills" / "product_knowledge.md").exists()
     checks.append({
-        "id": "product_trained", "label": "Teach Sellbird your product",
+        "id": "product_trained", "label": "Teach Detective Leads your product",
         "done": product_trained,
         "required": True,
-        "help": "Sellbird reads your website to learn what you sell. Ask your agent: \"Train Sellbird on my website.\"",
+        "help": "Detective Leads reads your website to learn what you sell. Ask your agent: \"Train Detective Leads on my website.\"",
     })
 
     # 7. LinkedIn (optional)
@@ -395,8 +394,8 @@ async def get_setup_status():
         "required": provider != "instantly",
         "help": ("A new mailbox needs 2-4 weeks of warmup before cold email, and warmup "
                  "keeps it out of spam after that. We recommend TrulyInbox: connect it and "
-                 "Sellbird shows whether your mailbox is warmed."),
-        "link": ti.AFFILIATE_URL,
+                 "Detective Leads shows whether your mailbox is warmed."),
+        "link": ti.SIGNUP_URL,
     })
 
     # 10. Finding businesses and people: free by default, with the one paid
@@ -412,10 +411,9 @@ async def get_setup_status():
         "done": bool(finding) or paid_finding,
         "required": False,
         "shown": True,
-        "help": ("Sellbird finds both for free: businesses from OpenStreetMap, people from each "
+        "help": ("Detective Leads finds both for free: businesses from OpenStreetMap, people from each "
                  "company's own site. When the free list runs thin, these are the ones we recommend."),
         "recommend": [recommended.job("businesses"), recommended.job("people")],
-        "disclosure": recommended.DISCLOSURE,
     })
 
     # 11. Who to look for: the agent suggests signals from what you sell; you
@@ -456,7 +454,7 @@ FINDING_CHOICE_KEY = "finding_sources_choice"
 # Every part of the suite: where it lives, and what "on" means for it here.
 # A part that only the hosted product can do (it needs a public address) is
 # listed as such and has no button.
-SUITE_STATES = {"on": "On", "set": "Needs setting up", "off": "Off", "hosted": "Coming with hosted Sellbird"}
+SUITE_STATES = {"on": "On", "set": "Needs setting up", "off": "Off", "hosted": "Coming with hosted Detective Leads"}
 
 
 @app.get("/api/suite")
@@ -528,7 +526,7 @@ async def get_suite():
                      "on" if watches else "off", "mentionsetup", f"{watches} watched" if watches else ""),
                 part("Phone line", "Answers calls and books visits. Needs an address the internet can reach.",
                      "hosted", ""),
-                part("Hosted forms", "A form Sellbird hosts on your own address.", "hosted", ""),
+                part("Hosted forms", "A form Detective Leads hosts on your own address.", "hosted", ""),
             ]},
             {"name": "Meetings and pipeline", "parts": [
                 part("Your booking link", "Replies offer your own booking link, and a booking stops follow-ups.",
@@ -536,7 +534,7 @@ async def get_suite():
                 part("Stages and deals", "Everyone by stage, with deal value, next step and history.", "on", "prospects"),
                 part("Events and webhooks", "Send every reply, lead, booking and stage change to your other tools.",
                      "on" if hooks else "off", "events"),
-                part("Your agent", "Your coding agent reads Sellbird and drafts for you. Never sends on its own.",
+                part("Your agent", "Your coding agent reads Detective Leads and drafts for you. Never sends on its own.",
                      "off" if agent_off else "on", "agent"),
             ]},
         ]
@@ -600,7 +598,7 @@ async def set_finding_choice():
 
 @app.get("/api/recommended")
 async def get_recommended():
-    """The one service recommended for each job, its link, and the disclosure."""
+    """The one service recommended for each job, and its link."""
     from sellbird import recommended
     return recommended.all_jobs()
 
@@ -830,10 +828,10 @@ async def suggest_offer():
         ideas = await suggest_offers(brain, config)
     except Exception as e:
         logger.warning(f"Offer suggestions failed: {e}")
-        return JSONResponse({"error": "Sellbird couldn't come up with offers just now. Try again."},
+        return JSONResponse({"error": "Detective Leads couldn't come up with offers just now. Try again."},
                             status_code=502)
     if not ideas:
-        return JSONResponse({"error": "Sellbird couldn't come up with offers just now. Try again."},
+        return JSONResponse({"error": "Detective Leads couldn't come up with offers just now. Try again."},
                             status_code=502)
     return {"ideas": ideas}
 
@@ -1120,11 +1118,11 @@ async def start_sellbird():
     global _sellbird_process, _sellbird_started_at
 
     if _check_sellbird_pid():
-        return {"success": False, "message": "Sellbird is already running."}
+        return {"success": False, "message": "Detective Leads is already running."}
     from sellbird.main import _needs_setup
     if _needs_setup():
         return {"success": False,
-                "message": "Sellbird isn't set up yet. Run `sellbird setup` in a terminal first."}
+                "message": "Detective Leads isn't set up yet. Run `detective-leads setup` in a terminal first."}
 
     # Ensure data dir exists
     (PROJECT_ROOT / "data").mkdir(parents=True, exist_ok=True)
@@ -1152,8 +1150,8 @@ async def start_sellbird():
             # Child holds its own copies of the fds; don't leak ours.
             log_handle.close()
     except Exception as e:
-        logger.warning("Failed to start Sellbird: %s", e)
-        return {"success": False, "message": f"Failed to start Sellbird: {e}"}
+        logger.warning("Failed to start Detective Leads: %s", e)
+        return {"success": False, "message": f"Failed to start Detective Leads: {e}"}
     _sellbird_started_at = datetime.now()
     # The loop writes its own PID file once it holds the loop lock. Writing
     # the child's PID here would overwrite a running loop's record if this
@@ -1168,7 +1166,7 @@ async def stop_sellbird():
 
     pid = _check_sellbird_pid()
     if not pid:
-        return {"success": False, "message": "Sellbird is not running."}
+        return {"success": False, "message": "Detective Leads is not running."}
 
     own = _sellbird_process if _sellbird_process and _sellbird_process.pid == pid else None
 
@@ -1195,12 +1193,12 @@ async def stop_sellbird():
                 pass
             await asyncio.sleep(0.5)
     except OSError as e:
-        logger.warning("Couldn't signal Sellbird (pid %s): %s", pid, e)
+        logger.warning("Couldn't signal Detective Leads (pid %s): %s", pid, e)
 
     if alive():
         # Started by another user, or from an elevated terminal on Windows.
         return {"success": False,
-                "message": f"Couldn't stop Sellbird (pid {pid}). Stop it where it was started."}
+                "message": f"Couldn't stop Detective Leads (pid {pid}). Stop it where it was started."}
 
     _sellbird_process = None
     _sellbird_started_at = None
@@ -1485,8 +1483,9 @@ async def get_texting():
 
 @app.post("/api/texts")
 async def draft_text(request: Request):
-    """Draft one text: {"prospect_id": ..., "body": ...} or {"phone": ..., "body": ...}.
-    It waits for a person's approval. Refused when there is no stored yes."""
+    """Draft one message: {"prospect_id" or "phone", "body", "channel": "sms"|"whatsapp",
+    "template": ""|"first"|"followup"|"auto" (WhatsApp)}. It waits for a person's
+    approval, autopilot or not. Refused when there is no stored yes."""
     from sellbird import texting
     body = await _json_body(request)
     state = _state()
@@ -1496,7 +1495,8 @@ async def draft_text(request: Request):
         return _refuse("The config file could not be read.", 409)
     result = await texting.draft(state, config, prospect_id=str(body.get("prospect_id") or ""),
                                  phone=str(body.get("phone") or ""), body=str(body.get("body") or ""),
-                                 by=_who(request))
+                                 channel=str(body.get("channel") or "sms"),
+                                 template=str(body.get("template") or ""), by=_who(request))
     return result if result["success"] else JSONResponse(result, status_code=409)
 
 
@@ -1507,11 +1507,14 @@ async def approve_text(text_id: str):
     from sellbird import texting
     state = _state()
     await state.init_db()
-    if not await state.set_text_status(text_id, "approved", only_from=("pending_review",)):
+    if not await state.set_text_status(text_id, "approved", only_from=("pending_review",),
+                                       approved_by="you"):
         return _refuse("That text is not waiting for approval.", 409)
     await state.log_action("text_approved", "user", {"text_id": text_id})
     config = _events_config()
-    report = await texting.send_approved(state, config) if config is not None else {}
+    # Nothing was read from Twilio here, so what autopilot approved waits for the next cycle.
+    from sellbird.consent import MESSAGE_CHANNELS
+    report = await texting.send_approved(state, config, unread=MESSAGE_CHANNELS) if config is not None else {}
     after = await state.get_text(text_id) or {}
     return {"success": True, "status": after.get("status"), "note": after.get("error") or "", "report": report}
 
@@ -1824,7 +1827,7 @@ async def act_on_social_post(post_id: str, action: str, request: Request):
 
 @app.post("/api/consent")
 async def record_consent(request: Request):
-    """Record a yes or a no: {"phone" or "prospect_id", "channel": "sms"|"call",
+    """Record a yes or a no: {"phone" or "prospect_id", "channel": "sms"|"whatsapp"|"call",
     "status": "granted"|"revoked", "source": "form", "evidence": "what they agreed to"}.
     A yes needs evidence: it is what you would show if anyone asked."""
     from sellbird import consent
@@ -1832,7 +1835,7 @@ async def record_consent(request: Request):
     channel = str(body.get("channel") or "sms")
     status_ = str(body.get("status") or "granted")
     if channel not in consent.CHANNELS or status_ not in ("granted", "revoked"):
-        return _refuse('channel is "sms" or "call"; status is "granted" or "revoked".', 400)
+        return _refuse('channel is "sms", "whatsapp" or "call"; status is "granted" or "revoked".', 400)
     evidence = str(body.get("evidence") or "").strip()
     if status_ == "granted" and len(evidence) < 8:
         return _refuse("Say how they agreed (where, and to what), in a sentence.", 400)
@@ -1847,7 +1850,7 @@ async def record_consent(request: Request):
     await state.add_consent(phone=number, channel=channel, status=status_, prospect_id=prospect_id,
                             source=str(body.get("source") or "other"), evidence=evidence, recorded_by="you")
     if status_ == "revoked":
-        await state.cancel_texts_for(number, "consent taken back")
+        await state.cancel_texts_for(number, "consent taken back", channel=channel)
     await state.log_action("consent_recorded", "user",
                            {"prospect_id": prospect_id, "channel": channel, "status": status_})
     return {"success": True, "phone": number, "channel": channel, "status": status_}
@@ -1855,8 +1858,8 @@ async def record_consent(request: Request):
 
 @app.post("/api/consent/check")
 async def check_consent(request: Request):
-    """Would a call or a text to this person pass the check right now?
-    {"channel": "sms"|"call", "phone" or "prospect_id"}. Sends nothing."""
+    """Would a call or a message to this person pass the check right now?
+    {"channel": "sms"|"whatsapp"|"call", "phone" or "prospect_id"}. Sends nothing."""
     from sellbird import consent
     body = await _json_body(request)
     state = _state()
@@ -1948,7 +1951,7 @@ async def send_test_event():
     payload = {"id": "evt_test_" + uuid.uuid4().hex[:12], "type": events.TEST_EVENT,
                "created_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
                "api_version": events.API_VERSION,
-               "data": {"message": "A test event from your Sellbird dashboard."}}
+               "data": {"message": "A test event from your Detective Leads dashboard."}}
     results = []
     async with httpx.AsyncClient(timeout=events.TIMEOUT_SECONDS, follow_redirects=False) as client:
         for ep, shown in zip(endpoints, events.describe_endpoints(config)):
@@ -2093,7 +2096,7 @@ async def export_suppressions():
             break
         offset += 1000
     return Response(out.getvalue(), media_type="text/csv", headers={
-        "Content-Disposition": 'attachment; filename="sellbird-never-email.csv"'})
+        "Content-Disposition": 'attachment; filename="detective-leads-never-email.csv"'})
 
 
 def _csv_safe(value) -> str:
@@ -2546,7 +2549,9 @@ async def get_limits():
                          "weekdays_only": bool(window.weekdays_only)} if window else None),
         "texting": ({"enabled": bool(texting.enabled), "quiet_start": texting.quiet_hours.start,
                      "quiet_end": texting.quiet_hours.end,
-                     "reply_to_inbound": bool(texting.reply_to_inbound)} if texting else None),
+                     "reply_to_inbound": bool(texting.reply_to_inbound),
+                     "autopilot": bool(texting.autopilot), "daily_limit": texting.daily_limit,
+                     "whatsapp": bool(texting.whatsapp.enabled)} if texting else None),
     }
 
 
@@ -2837,7 +2842,7 @@ async def set_sending_mode(request: Request):
     if refused:
         return refused
     if mode == "autopilot" and body.get("confirm") != "autopilot":
-        return _refuse('Type "autopilot" to confirm: Sellbird will send email without asking you.', 400)
+        return _refuse('Type "autopilot" to confirm: Detective Leads will send email without asking you.', 400)
     path = _resolve_config_file()
     try:
         set_require_approval(mode == "approval", path)
@@ -3102,7 +3107,7 @@ async def mark_prospect_sent(prospect_id: str, request: Request):
             await state.set_setting(key, current)
             if prospect_id in await _sellbird_committed_ids():
                 await state.delete_setting(key)
-                return _refuse("Sellbird has already approved or sent an email to this person. "
+                return _refuse("Detective Leads has already approved or sent an email to this person. "
                                "Check the Outbox.")
             await state.update_prospect_status(prospect_id, "contacted")
             # Anything Sellbird had queued for them must not go out as well.
@@ -4075,7 +4080,7 @@ async def get_live_status():
 
     next_tab = ""   # where the next step is done, when it's done in the dashboard
     if reading or finding:
-        next_up = "Wait. Sellbird is working. This page updates by itself."
+        next_up = "Wait. Detective Leads is working. This page updates by itself."
     elif finding_emails:
         next_up = "Wait. Emails are being found."
     elif stopped:
@@ -4165,13 +4170,13 @@ async def get_today():
         # Ordered by how much it blocks Sellbird from doing anything at all.
         brain = await _brain_status()
         if brain.get("status") == "paused":
-            who = "Codex" if brain.get("provider") == "codex" else "Sellbird's model"
+            who = "Codex" if brain.get("provider") == "codex" else "Detective Leads' model"
             items.append({
                 "key": "brain-paused", "tone": "bad",
-                "title": f"{who} is paused, so Sellbird is waiting",
+                "title": f"{who} is paused, so Detective Leads is waiting",
                 "detail": (str(brain.get("reason") or "It can't be used right now.")[:300] +
-                           " Replies and queued emails are untouched; Sellbird resumes "
-                           "once it's fixed. sellbird status --check says what's wrong."),
+                           " Replies and queued emails are untouched; Detective Leads resumes "
+                           "once it's fixed. detective-leads status --check says what's wrong."),
                 "action": "Open the log", "tab": "controls",
             })
 
@@ -4180,9 +4185,9 @@ async def get_today():
         if rules_problem:
             items.append({
                 "key": "email-rules", "tone": "bad",
-                "title": "Sellbird isn't writing emails: your email rules can't be used",
+                "title": "Detective Leads isn't writing emails: your email rules can't be used",
                 "detail": (f"{rules_problem}. Fix the file, or clear writer.email_rules "
-                           "to use Sellbird's built-in rules."),
+                           "to use Detective Leads' built-in rules."),
                 "action": "Open the log", "tab": "controls",
             })
 
@@ -4227,7 +4232,7 @@ async def get_today():
                        if c.get("required") and not c.get("done")]
             items.append({
                 "key": "setup", "tone": "warn",
-                "title": "Finish setting Sellbird up",
+                "title": "Finish setting Detective Leads up",
                 # "Add your keys, connect your email": one sentence, not three titles.
                 "detail": ", ".join(m if i == 0 else m[:1].lower() + m[1:] for i, m in enumerate(missing[:3]))
                           or "Some required steps are incomplete.",
@@ -4240,7 +4245,7 @@ async def get_today():
                 "title": (f"{len(proposed)} signal waiting for your confirmation"
                           if len(proposed) == 1
                           else f"{len(proposed)} signals waiting for your confirmation"),
-                "detail": ("Sellbird won't collect anything you haven't approved. "
+                "detail": ("Detective Leads won't collect anything you haven't approved. "
                            "Confirm which signals define a good prospect for you."),
                 "action": "Review signals", "tab": "signals",
             })
@@ -4279,7 +4284,7 @@ async def get_today():
                 "key": "leads", "tone": "warn",
                 "title": ("1 new lead has no answer yet" if leads_waiting == 1
                           else f"{leads_waiting} new leads have no answer yet"),
-                "detail": ("Someone reached out. Sellbird drafts a first answer on its next cycle, "
+                "detail": ("Someone reached out. Detective Leads drafts a first answer on its next cycle, "
                            "or your agent can. A drafted answer waits in the Outbox."),
                 "action": "Open leads", "tab": "leads",
             })
@@ -4291,7 +4296,7 @@ async def get_today():
                 "key": "social", "tone": "warn",
                 "title": ("1 social post drafted" if posts_waiting == 1
                           else f"{posts_waiting} social posts drafted"),
-                "detail": "Each waits for your approval. Nothing is posted until you say so, and Sellbird never posts itself.",
+                "detail": "Each waits for your approval. Nothing is posted until you say so, and Detective Leads never posts itself.",
                 "action": "Review", "tab": "social",
             })
 
@@ -4311,7 +4316,7 @@ async def get_today():
                 "key": "needs-human", "tone": "bad",
                 "title": (f"{needs_human} conversation needs you" if needs_human == 1
                           else f"{needs_human} conversations need you"),
-                "detail": ("Sellbird stopped and handed these over: an escalation, or a "
+                "detail": ("Detective Leads stopped and handed these over: an escalation, or a "
                            "reply it had no safe answer for. Reply yourself, then close "
                            "it or hand it back."),
                 "action": "Read them", "tab": "conversations",
@@ -4334,7 +4339,7 @@ async def get_today():
                 "key": "replies", "tone": "good",
                 "title": (f"{open_convos} live conversation" if open_convos == 1
                           else f"{open_convos} live conversations"),
-                "detail": "People replied. Check how Sellbird is handling them.",
+                "detail": "People replied. Check how Detective Leads is handling them.",
                 "action": "Read conversations", "tab": "conversations",
             })
 
@@ -4353,7 +4358,7 @@ async def get_today():
 CATEGORY_META = {
     "discovery": {
         "label": "Discovery: who exists",
-        "blurb": "How Sellbird finds businesses at all, and how visible they are. "
+        "blurb": "How Detective Leads finds businesses at all, and how visible they are. "
                  "This is the only stage that costs money.",
     },
     "profile": {
@@ -4648,6 +4653,12 @@ TEXT_TYPES = {".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+x
 BINARY_TYPES = {".woff2": "font/woff2", ".woff": "font/woff", ".png": "image/png"}
 
 
+@app.get("/api/source")
+async def get_source():
+    """This program's own source as a zip: the AGPL owes it to everyone who uses the dashboard."""
+    return await asyncio.to_thread(about.source_response)
+
+
 @app.get("/static/{path:path}")
 async def static_file(path: str):
     """Serve the dashboard's own assets from disk.
@@ -4765,7 +4776,7 @@ def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
     except (DashboardSetupError, auth.TokenError) as e:
         raise DashboardSetupError(str(e)) from e
 
-    print(f"\n  Sellbird Dashboard running. Open this link to unlock it:\n\n    {url}\n")
+    print(f"\n  Detective Leads Dashboard running. Open this link to unlock it:\n\n    {url}\n")
     print(f"  The token is stored in {token_store.path} (owner-only). Keep the link")
     print("  private; anyone with it can use the dashboard. Press Ctrl+C to stop.\n")
     if os.name == "nt":

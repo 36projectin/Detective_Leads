@@ -168,8 +168,8 @@ def load() -> None:
         try:
             ep.load()(_REGISTRY)
         except Exception as e:
-            raise ExtensionError(f"the Sellbird extension {ep.name!r} failed to install: {e}") from e
-        logger.info(f"Loaded the Sellbird extension {ep.name!r}.")
+            raise ExtensionError(f"the Detective Leads extension {ep.name!r} failed to install: {e}") from e
+        logger.info(f"Loaded the Detective Leads extension {ep.name!r}.")
 
 
 def reset_for_tests() -> Registry:

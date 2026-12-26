@@ -987,6 +987,42 @@ def _clean_address(addr: str) -> str:
     return addr
 
 
+INBOX_PREFERRED = ("owner", "office", "info", "contact", "contactus", "hello",
+                   "team", "service", "sales", "estimates", "quotes",
+                   "inquiries", "enquiries", "admin", "support", "enquiry", "inquiry")
+# Words a business adds to its name in a shared-mailbox address.
+_TRADE_WORDS = ("realestate", "realty", "estate", "properties", "property", "developers",
+                "developer", "builders", "builder", "constructions", "construction", "infra",
+                "industries", "enterprises", "group", "store", "shop", "india", "official")
+
+
+def general_address(addresses: list[str], domain: str, name: str) -> str:
+    """The best address that belongs to the business rather than a person: a
+    general mailbox (info@) on its own domain, or a shared-provider address
+    made only of its name (acmeforge1@freemail.example). "" when there is none:
+    jane.acmeforge@freemail.example is Jane's."""
+    from sellbird.state import FREE_MAIL_DOMAINS
+
+    ranked = []
+    words = re.findall(r"[a-z0-9]+", (name or "").lower())
+    ours = {domain.split(".")[0], "".join(words), *(w for w in words if len(w) > 3)}
+    ours = sorted({re.sub(r"[^a-z]", "", o) for o in ours} - {""}, key=len, reverse=True)
+    for address in addresses:
+        local, _, host = address.partition("@")
+        if domain and (host == domain or host.endswith("." + domain)):
+            if local in INBOX_PREFERRED:
+                ranked.append((INBOX_PREFERRED.index(local), address))
+        elif host in FREE_MAIL_DOMAINS:
+            rest = re.sub(r"[^a-z]", "", local)
+            if not any(o in rest for o in ours):
+                continue
+            for word in (*ours, *_TRADE_WORDS, *INBOX_PREFERRED):
+                rest = rest.replace(word, " ")
+            if len(rest.replace(" ", "")) <= 2:     # a state or town code may be left
+                ranked.append((len(INBOX_PREFERRED), address))
+    return min(ranked, default=(0, ""), key=lambda r: r[0])[1]
+
+
 MAX_PAGE_CHARS = 1_500_000   # a sane cap per page; real pages are far smaller
 
 

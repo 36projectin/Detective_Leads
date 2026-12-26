@@ -29,6 +29,23 @@ every request passes, in order:
    that only the user may call check it (``dashboard.require_user``).
 5. Mutations with a body must be ``application/json``.
 
+One app, the call list, can also be reached by a phone on the owner's
+Tailscale network (``remote=``; the dashboard never passes it, and without it
+every rule above is all there is). ``tailscale serve`` ends HTTPS on this
+computer and proxies to the loopback port. With ``remote`` set:
+
+- a request whose one ``Host`` header is exactly that ``*.ts.net`` name is a
+  phone request. ``Origin`` must be ``https://<that name>``, the
+  ``Sec-Fetch-Site`` rule is the same, and only the phone token is accepted
+  (its own file, read on every request, so replacing it revokes it at once);
+- the phone token never works on loopback, nor the local token on that name;
+- a request with Tailscale's Funnel marker (it came from the public internet)
+  is refused;
+- a loopback ``Host`` on a proxied request is refused: serve picks its target
+  by TLS name and passes ``Host`` through, so a device on the tailnet could
+  otherwise claim to be this computer;
+- any other ``Host`` is refused, as before.
+
 Each token is created once in its own file, ``data/dashboard-token`` or
 ``data/agent-token`` (owner-only, written to a private temporary file and
 published with an exclusive link so it is never seen half-written, never
@@ -55,6 +72,7 @@ import secrets
 import stat
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43,128}")
@@ -194,6 +212,20 @@ def _publish_token(path: Path, token: str):
             pass
 
 
+def replace_token(path: Path) -> str:
+    """Put a new token in place of the old one, in one step."""
+    path = Path(path)
+    new = path.with_name(f".{path.name}.{secrets.token_hex(8)}.new")
+    token = secrets.token_urlsafe(32)
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _publish_token(new, token)
+        os.replace(new, path)
+    except OSError as e:
+        raise TokenError(f"Can't replace {path}: {e.strerror}.") from e
+    return token
+
+
 def _read_token_settled(path: Path) -> str | None:
     """Wait at most 50 short intervals for publication-related read failures.
 
@@ -251,6 +283,46 @@ class TokenStore:
             if self._token is None:
                 self._token = _read_token_settled(self.path)
             return self._token
+
+
+class FreshTokenStore(TokenStore):
+    """A token read from its file every time, so replacing or deleting the
+    file locks out the old one in a process that is already running. ``get``
+    never creates one."""
+
+    def get(self) -> str:
+        token = _read_token_settled(self.path)
+        if token is None:
+            raise TokenError(f"{self.path} is missing. Run 'detective-leads calls phone-reset' for a new phone link.")
+        return token
+
+    def create(self) -> str:
+        return load_or_create_token(self.path)
+
+
+@dataclass(frozen=True)
+class RemoteAccess:
+    """The one other name an app answers to, and the token that works there."""
+    host: str                   # lower case, no port: machine.tailnet.ts.net
+    store: TokenStore
+
+
+# Set by a proxy (tailscale serve replaces whatever the client sent).
+_FORWARDED_HEADERS = ("x-forwarded-for", "x-forwarded-host")
+_FUNNEL_HEADER = "tailscale-funnel-request"
+BEARER_CHALLENGE = 'Bearer realm="sellbird"'
+PHONE_LOCKED = "Open the phone link printed by 'detective-leads calls open --phone' to unlock."
+# Never the reason: it names files on this computer.
+_PHONE_UNAVAILABLE = ("The phone link isn't working. On the computer that runs this app, "
+                      "run 'detective-leads calls phone-reset'.")
+
+
+def phone_token_ok(headers, remote: RemoteAccess) -> bool:
+    """Whether a phone request's token still works, read from its file now."""
+    try:
+        return bearer_ok(headers.getlist("authorization"), remote.store.get())
+    except TokenError:
+        return False
 
 
 # ── Request checks ──
@@ -453,11 +525,12 @@ class DashboardGuard:
     request, and the security headers to every response."""
 
     def __init__(self, app, store: TokenStore, agent_store: TokenStore | None = None,
-                 panes: PaneSessions | None = None):
+                 panes: PaneSessions | None = None, remote: RemoteAccess | None = None):
         self.app = app
         self.store = store
         self.agent_store = agent_store
         self.panes = panes
+        self.remote = remote
 
     def _same_tokens_message(self) -> str:
         return (f"The agent token ({self.agent_store.path}) is the same as the dashboard "
@@ -497,18 +570,24 @@ class DashboardGuard:
         # 1. Host, before anything else.
         hosts = headers.get("host", [])
         host = parse_host(hosts[0]) if len(hosts) == 1 else None
-        if host is None or not is_loopback(host):
+        phone = self.remote is not None and len(hosts) == 1 and hosts[0].lower() == self.remote.host
+        if not phone and (host is None or not is_loopback(host)):
             return await deny(400, "bad_host",
                               "This dashboard only answers to localhost / 127.0.0.1.")
         host_header = hosts[0].lower()
+        if self.remote is not None:
+            if _FUNNEL_HEADER in headers:
+                return await deny(403, "public", "This app is never open to the public internet.")
+            if not phone and any(h in headers for h in _FORWARDED_HEADERS):
+                return await deny(400, "bad_host", "A forwarded request can't use this computer's own address.")
 
         # A card's click (CARD_NAV_PATH): its own rules, a pass in the body
         # instead of a token. Nothing else is reachable this way.
-        if path == CARD_NAV_PATH and method in ("POST", "OPTIONS"):
+        if path == CARD_NAV_PATH and method in ("POST", "OPTIONS") and not phone:
             origins = headers.get("origin", [])
             origin = origins[0] if len(origins) == 1 else ""
             if not card_origin_ok(origin):
-                return await deny(403, "cross_origin", "Only a Sellbird card can post here.")
+                return await deny(403, "cross_origin", "Only a Detective Leads card can post here.")
             cors = card_cors_headers(origin)
             if method == "OPTIONS":
                 await send_secured({"type": "http.response.start", "status": 204,
@@ -530,7 +609,8 @@ class DashboardGuard:
                       and headers.get("sec-fetch-mode", [""])[0] == "navigate"
                       and headers.get("sec-fetch-dest", [""])[0] == "document")
         origins = headers.get("origin", [])
-        if origins and (len(origins) != 1 or origins[0].lower() != f"http://{host_header}"):
+        scheme = "https" if phone else "http"
+        if origins and (len(origins) != 1 or origins[0].lower() != f"{scheme}://{host_header}"):
             if not navigation:
                 return await deny(403, "cross_origin", "Cross-origin requests are refused.")
         site = headers.get("sec-fetch-site", [])
@@ -542,7 +622,7 @@ class DashboardGuard:
 
         # A pane's sign-in code is swapped here, with no token yet. Host and
         # provenance were checked above; the body must be JSON.
-        if self.panes is not None and method == "POST" and path == PANE_PATH:
+        if self.panes is not None and method == "POST" and path == PANE_PATH and not phone:
             if not _is_json(headers.get("content-type", [""])[0]):
                 return await deny(415, "unsupported_media_type", "Request bodies must be application/json.")
             scope.setdefault("state", {})["principal"] = "nobody"
@@ -551,41 +631,54 @@ class DashboardGuard:
         # 3. Token (fail closed when it can't be loaded). The user's token is
         # checked first, so the UI never loads (or creates) the agent's.
         authorization = headers.get("authorization", [])
-        try:
-            token = self.store.get()
-        except TokenError as e:
-            return await deny(503, "token_unavailable", str(e))
-        if bearer_ok(authorization, token):
-            # A copied token would give the agent the user's rights: refuse
-            # both until the agent's is recreated. Peek, so the UI's requests
-            # never create the agent token.
-            if self.agent_store is not None:
-                try:
-                    agent_token = self.agent_store.peek()
-                except TokenError:
-                    agent_token = None  # agent requests get the 503 themselves
-                if agent_token is not None and _same_token(agent_token, token):
-                    return await deny(503, "token_unavailable", self._same_tokens_message())
-            principal = "user"
+        if phone:
+            try:
+                token = self.remote.store.get()
+                if _same_token(self.store.get(), token):
+                    return await deny(503, "token_unavailable", "The phone token is the same as this computer's. "
+                                      "Run 'detective-leads calls phone-reset'.")
+            except TokenError:
+                return await deny(503, "token_unavailable", _PHONE_UNAVAILABLE)
+            if not bearer_ok(authorization, token):
+                return await deny(401, "unauthorized", PHONE_LOCKED,
+                                  extra=[(b"www-authenticate", BEARER_CHALLENGE.encode())])
+            principal = "phone"
         else:
-            principal = None
-            if self.agent_store is not None and authorization:
-                try:
-                    agent_token = self.agent_store.get()
-                except TokenError as e:
-                    return await deny(503, "token_unavailable", str(e))
-                if _same_token(agent_token, token):
-                    return await deny(503, "token_unavailable", self._same_tokens_message())
-                if bearer_ok(authorization, agent_token):
-                    principal = "agent"
-            # A pane the agent opened with a sign-in code: the person's own
-            # session in that pane, signed out with the agent switch.
-            if principal is None and self.panes is not None and self.panes.check(authorization):
-                principal = "pane"
-            if principal is None:
-                return await deny(401, "unauthorized",
-                                  "Open the link printed by 'sellbird dashboard' to unlock.",
-                                  extra=[(b"www-authenticate", b'Bearer realm="sellbird"')])
+            try:
+                token = self.store.get()
+            except TokenError as e:
+                return await deny(503, "token_unavailable", str(e))
+            if bearer_ok(authorization, token):
+                # A copied token would give the agent the user's rights: refuse
+                # both until the agent's is recreated. Peek, so the UI's requests
+                # never create the agent token.
+                if self.agent_store is not None:
+                    try:
+                        agent_token = self.agent_store.peek()
+                    except TokenError:
+                        agent_token = None  # agent requests get the 503 themselves
+                    if agent_token is not None and _same_token(agent_token, token):
+                        return await deny(503, "token_unavailable", self._same_tokens_message())
+                principal = "user"
+            else:
+                principal = None
+                if self.agent_store is not None and authorization:
+                    try:
+                        agent_token = self.agent_store.get()
+                    except TokenError as e:
+                        return await deny(503, "token_unavailable", str(e))
+                    if _same_token(agent_token, token):
+                        return await deny(503, "token_unavailable", self._same_tokens_message())
+                    if bearer_ok(authorization, agent_token):
+                        principal = "agent"
+                # A pane the agent opened with a sign-in code: the person's own
+                # session in that pane, signed out with the agent switch.
+                if principal is None and self.panes is not None and self.panes.check(authorization):
+                    principal = "pane"
+                if principal is None:
+                    return await deny(401, "unauthorized",
+                                      "Open the link printed by 'detective-leads dashboard' to unlock.",
+                                      extra=[(b"www-authenticate", b'Bearer realm="sellbird"')])
         scope.setdefault("state", {})["principal"] = principal
 
         # 4. Mutations carry JSON or nothing.

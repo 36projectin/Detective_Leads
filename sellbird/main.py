@@ -8,6 +8,7 @@ from datetime import datetime, time, timedelta
 
 import pytz
 
+from sellbird import call_reminders, crm_link
 from sellbird.brain import Brain
 from sellbird.extensions import run_tick_steps
 from sellbird.sending_mode import sync_sending_mode
@@ -22,11 +23,17 @@ from sellbird.pidfile import (
 from sellbird.pipeline import run_profile_stage
 from sellbird.state import StateManager
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-)
+class _LogFormat(logging.Formatter):
+    """The dashboard shows this log, so it carries the program's name, not the package's."""
+
+    def formatMessage(self, record):
+        record.program = record.name.replace("sellbird", "detective-leads", 1)
+        return super().formatMessage(record)
+
+
+_handler = logging.StreamHandler()
+_handler.setFormatter(_LogFormat("%(asctime)s [%(program)s] %(levelname)s: %(message)s", "%Y-%m-%d %H:%M:%S"))
+logging.basicConfig(level=logging.INFO, handlers=[_handler])
 logger = logging.getLogger("sellbird")
 
 
@@ -143,11 +150,11 @@ def unusable_backlog_notice(summary: dict) -> str:
     if writable or recent < PROSPECT_BACKLOG:
         return ""
     return (
-        f"Sellbird found {recent} prospects in the last day, but none has a verified "
+        f"Detective Leads found {recent} prospects in the last day, but none has a verified "
         "or catch-all email, so it paused prospecting for about a day to save search "
         "and verifier credits. Add an email verifier key (REOON_API_KEY, "
         "ZEROBOUNCE_API_KEY or HUNTER_API_KEY in .env) or check it still has credits. "
-        "`sellbird export --all` exports the list as it is."
+        "`detective-leads export --all` exports the list as it is."
     )
 
 
@@ -282,7 +289,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
         stop_event = asyncio.Event()
 
     logger.info("=" * 60)
-    logger.info("Sellbird is online.")
+    logger.info("Detective Leads is online.")
     logger.info("=" * 60)
 
     try:
@@ -337,6 +344,14 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             # still reads replies and sends what's due (sends_through_quiet_hours).
             quiet = in_quiet_hours(config)
             send_only = quiet and sender.is_native and sends_through_quiet_hours(config)
+            # The operator's call follow-up email (sellbird.call_reminders).
+            # Here because it needs no model: a paused or over-budget brain
+            # mustn't hold it. Never in quiet hours.
+            try:
+                await asyncio.wait_for(
+                    call_reminders.tick(state, config, env, quiet=quiet), timeout=120)
+            except Exception as e:
+                logger.warning(f"Call reminder: this cycle's pass failed: {type(e).__name__}")
             if quiet and not send_only:
                 sleep_for = seconds_until_quiet_hours_end(config)
                 logger.info(f"Quiet hours. Sleeping for {sleep_for // 60} minutes.")
@@ -376,9 +391,10 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             problem = await brain.preflight()
             if problem:
                 logger.error(
-                    f"Sellbird is paused: {problem} Nothing was sent or changed. "
+                    f"Detective Leads is paused: {problem} Nothing was sent or changed. "
                     f"Re-checking in {config.usage.heartbeat_interval_minutes} minutes."
                 )
+                await _read_texts_only(state, config)
                 if await _interruptible_sleep(interval, stop_event):
                     break
                 continue
@@ -393,6 +409,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
                     f"({config.usage.max_daily_claude_percent}% of quota or "
                     f"{max_calls} calls). Sleeping 1h, then re-checking."
                 )
+                await _read_texts_only(state, config)
                 if await _interruptible_sleep(3600, stop_event):
                     break
                 continue
@@ -475,11 +492,14 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             except Exception as e:
                 logger.warning(f"Failed to log action '{action}': {e}")
 
-            # 6a. Texts (sellbird.texting): read what arrived, then send what a
-            # person approved and the consent check allows. Off unless turned on.
+            # 6a. Texts (sellbird.texting): read what arrived, let the texting
+            # agent act on it (texting.agent, never in quiet hours), then send
+            # what is approved and the consent check allows. Off unless turned on.
             try:
                 from sellbird import texting
-                texts = await asyncio.wait_for(texting.tick(state, config), timeout=120)
+                limit = 120 + (texting.AGENT_TIMEOUT if texting.agent_on(config) else 0)
+                texts = await asyncio.wait_for(
+                    texting.tick(state, config, brain=brain, agent=not send_only), timeout=limit)
                 if any(texts.values()):
                     logger.info(f"Texts: {texts}")
             except Exception as e:
@@ -535,7 +555,19 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             if await _interruptible_sleep(backoff, stop_event):
                 break
 
-    logger.info("Sellbird shutting down. Deals don't close themselves, but I need a break.")
+    logger.info("Detective Leads shutting down. Deals don't close themselves, but I need a break.")
+
+
+async def _read_texts_only(state, config):
+    """The model can't be used this cycle. With the texting agent on, still
+    read what arrived, so an opt-out counts at once. Nothing is sent."""
+    from sellbird import texting
+    if not texting.agent_on(config):
+        return
+    try:
+        await asyncio.wait_for(texting.read_inbound(state, config), timeout=120)
+    except Exception as e:
+        logger.warning(f"Texts: could not read what arrived: {type(e).__name__}")
 
 
 def _needs_setup() -> bool:
@@ -590,7 +622,17 @@ async def _run_with_signals():
             # Windows / non-main-thread fallback
             signal.signal(sig, lambda s, f: _request_shutdown(signal.Signals(s).name))
 
-    await heartbeat(stop_event)
+    # The CRM link (sellbird.crm_link) runs beside the loop, so quiet hours, a
+    # paused brain or a long cycle never hold it up. Idle until connected.
+    sync = asyncio.create_task(crm_link.run_loop(stop_event))
+    try:
+        await heartbeat(stop_event)
+    finally:
+        stop_event.set()
+        try:
+            await asyncio.wait_for(sync, timeout=5)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
 
 
 def main():
@@ -599,9 +641,9 @@ def main():
     if _needs_setup():
         if not sys.stdin.isatty():
             # Started by the dashboard or a service: nobody can answer the wizard.
-            print("Sellbird isn't set up yet. Run `sellbird setup` in a terminal first.")
+            print("Detective Leads isn't set up yet. Run `detective-leads setup` in a terminal first.")
             sys.exit(1)
-        print("\n  First time running Sellbird? Let's get you set up.\n")
+        print("\n  First time running Detective Leads? Let's get you set up.\n")
         from sellbird.setup import run_setup
         asyncio.run(run_setup())
         return
@@ -611,7 +653,7 @@ def main():
     lock = hold_loop_lock(LOCK_FILE)
     if lock is None:
         running = read_pid()
-        print(f"Sellbird is already running{f' (pid {running})' if running else ''}. "
+        print(f"Detective Leads is already running{f' (pid {running})' if running else ''}. "
               "Stop it first, from the dashboard or with Ctrl+C in its terminal.")
         sys.exit(1)
     write_pid_file()

@@ -161,7 +161,7 @@ class MicrosoftProvider(MailProvider):
         stored = self._load()
         if not stored:
             raise GraphError(missing_token_text(
-                self._tokens, "not authorized. Run 'sellbird microsoft auth'."))
+                self._tokens, "not authorized. Run 'detective-leads microsoft auth'."))
         try:
             async with self._client() as client:
                 resp = await client.post(_token_url(self.tenant), data={
@@ -176,7 +176,7 @@ class MicrosoftProvider(MailProvider):
             raise GraphError(
                 f"token refresh rejected ({resp.status_code}): {resp.text[:200]}. "
                 + ("Connect this inbox again." if self._tokens
-                   else "Re-run 'sellbird microsoft auth'.")
+                   else "Re-run 'detective-leads microsoft auth'.")
             )
         data = resp.json()
         if data.get("refresh_token"):
@@ -259,7 +259,7 @@ class MicrosoftProvider(MailProvider):
             if self._main_mailbox:
                 raise GraphError(
                     f"signed in as {me}, but persona.email is {expected}. Run "
-                    f"'sellbird microsoft auth' again and sign in as {expected}."
+                    f"'detective-leads microsoft auth' again and sign in as {expected}."
                 )
             raise GraphError(
                 f"signed in as {me}, but this inbox is {expected}. "
@@ -437,12 +437,15 @@ class MicrosoftProvider(MailProvider):
             headers=headers,
         )
 
+    async def own_address(self) -> str:
+        return await self._check_identity()
+
     async def test_connection(self) -> tuple[bool, str]:
         if not self.client_id:
             return False, "M365_CLIENT_ID missing from .env"
         if not self._load():
             return False, missing_token_text(
-                self._tokens, "Not authorized yet — run 'sellbird microsoft auth'")
+                self._tokens, "Not authorized yet — run 'detective-leads microsoft auth'")
         try:
             me = await self._check_identity()
             await self._request(
@@ -565,7 +568,7 @@ def run_auth_flow(client_id: str, tenant: str = "", *,
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(
-                b"<h2>Sellbird is connected to Microsoft 365.</h2>You can close this tab.")
+                b"<h2>Detective Leads is connected to Microsoft 365.</h2>You can close this tab.")
             done.set()
 
         def log_message(self, *args):

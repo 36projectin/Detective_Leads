@@ -37,7 +37,7 @@ FAKE = str(Path(__file__).with_name("fake_codex.py"))
 FIXTURES = Path(__file__).with_name("fixtures")
 
 BASE = {
-    "persona": {"name": "Sellbird", "company": "Acme Tools", "role": "BD",
+    "persona": {"name": "Detective Leads", "company": "Acme Tools", "role": "BD",
                 "email": "sellbird@acme.example", "linkedin": "", "tone": "direct"},
     "product": {"name": "Widget", "description": "Widgets for teams", "pricing": "$10",
                 "key_benefits": ["fast"], "objection_responses": {}},

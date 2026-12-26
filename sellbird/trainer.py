@@ -486,9 +486,9 @@ class Trainer:
             return None
         base_url = f"{parsed.scheme}://{domain}"
 
-        logger.info(f"Training Sellbird on {base_url}...")
+        logger.info(f"Training Detective Leads on {base_url}...")
         print(f"\n{'='*60}")
-        print(f"  Sellbird Training Mode")
+        print(f"  Detective Leads Training Mode")
         print(f"  Learning from: {base_url}")
         print(f"{'='*60}\n")
 
@@ -510,7 +510,7 @@ class Trainer:
 
         if not self.scraped_pages:
             if getattr(crawler, "blocked", False):
-                print(f"\nERROR: {base_url} points to a local or private address. Sellbird only")
+                print(f"\nERROR: {base_url} points to a local or private address. Detective Leads only")
                 print("learns from public websites, so it never reaches into your own network.")
                 print("Train on the live public site instead.")
             else:
@@ -597,7 +597,7 @@ class Trainer:
         else:
             print(f"\n  Review {config_path} and adjust as needed. Emails still go out as")
             print(f"  {config['persona'].get('name', '')} <{config['persona']['email']}>.")
-        print(f"  Then run: sellbird run\n")
+        print(f"  Then run: detective-leads run\n")
 
         return config
 
@@ -687,7 +687,7 @@ resolves to the wrong place on Earth instead of failing loudly.
 "titles" MUST be literal job titles exactly as they'd appear on a business
 card or LinkedIn profile ("Owner", "CEO", "President", "Plant Manager",
 "Practice Manager") — never a customer-segment or persona label ("Business
-Owner Segment", "Decision Maker", "Healthcare Professional"). Sellbird matches
+Owner Segment", "Decision Maker", "Healthcare Professional"). Detective Leads matches
 a found contact's title against this list by substring, so a descriptive
 label instead of a real title means every real contact silently fails to
 match and gets discarded. If the buyer is an INDIVIDUAL bought into by
@@ -1036,7 +1036,7 @@ def main():
         print("  CLOUDFLARE_ACCOUNT_ID=your_account_id")
         print("  CLOUDFLARE_API_TOKEN=your_api_token")
         print("")
-        print("Without Cloudflare credentials, Sellbird will use basic HTTP")
+        print("Without Cloudflare credentials, Detective Leads will use basic HTTP")
         print("scraping (no JavaScript rendering, limited page discovery).")
         sys.exit(1)
 

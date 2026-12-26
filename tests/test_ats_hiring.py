@@ -384,7 +384,8 @@ def test_open_roles_is_a_free_profile_signal():
 def _config(industries=("fintech",), titles=("CEO",), hiring=("Head of Growth", "SDR")):
     return SimpleNamespace(icp=SimpleNamespace(
         industries=list(industries), geography=["United States"], geo_coordinates={},
-        titles=list(titles), hiring_signals=list(hiring)), product=SimpleNamespace(name="P"))
+        titles=list(titles), hiring_signals=list(hiring)), product=SimpleNamespace(name="P"),
+        texting=SimpleNamespace(default_country_code="1"))
 
 
 def test_the_hiring_preset_searches_company_careers_pages_for_each_role():

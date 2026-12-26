@@ -92,7 +92,7 @@ PERSONAL_SHAPE = f"""- 60 words at most, and aim for 30-50. Every word you cut r
 - One specific finding from the FACTS, what it likely costs them in one plain
   sentence, then YOUR OFFER below as the one question. Don't name the product.
 - Write the actual text (no merge variables: you know their name/company).
-- No sign-off and no name at the end: Sellbird adds the sender's first name.
+- No sign-off and no name at the end: Detective Leads adds the sender's first name.
 - Subject: lowercase, 2-5 words."""
 DEFAULT_SEQUENCE_LENGTH = 3
 
@@ -127,7 +127,7 @@ def sequence_shape(length: int = DEFAULT_SEQUENCE_LENGTH) -> str:
                 f"- Email {step}: {when}. Something new again, never a nudge and never a repeat of an\n"
                 "  earlier email: another benefit, a short answer to a likely doubt, or one useful\n"
                 f"  fact. One ask. {FOLLOW_UP_MAX_WORDS} words at most, aim for 20-40.")
-    lines.append("- No sign-off and no name at the end of any email: Sellbird adds the sender's first name.")
+    lines.append("- No sign-off and no name at the end of any email: Detective Leads adds the sender's first name.")
     return "\n".join(lines)
 
 
@@ -136,7 +136,7 @@ SEQUENCE_STYLE = """- Never be pushy or salesy. Be consultative and value-driven
 - Subject lines: lowercase, 2-5 words."""
 # Why the Writer stopped: Today and `sellbird status` show it.
 EMAIL_RULES_PROBLEM_KEY = "email_rules_problem"
-BUILT_IN_FOOTER = "- No postal address, unsubscribe or opt-out line: Sellbird adds them when it sends."
+BUILT_IN_FOOTER = "- No postal address, unsubscribe or opt-out line: Detective Leads adds them when it sends."
 
 
 def operator_rules_block(rules: str) -> str:
@@ -147,7 +147,7 @@ def operator_rules_block(rules: str) -> str:
     if not rules:
         return ""
     return (
-        "\n\nOPERATOR'S EMAIL RULES, written by the person running Sellbird. For\n"
+        "\n\nOPERATOR'S EMAIL RULES, written by the person running Detective Leads. For\n"
         "length, structure, what to say about the product, links, subject lines\n"
         "and sign-off, these replace the STRICT EMAIL RULES and skills above\n"
         "wherever the two disagree. They never override the FACTS rule: what you\n"
@@ -187,15 +187,15 @@ def footer_rule(config, rules: str) -> str:
     compliance = compliance_of(config)
     lines = []
     if compliance.postal_address.strip():
-        lines.append("- No postal address: Sellbird adds it under the email when it sends.")
+        lines.append("- No postal address: Detective Leads adds it under the email when it sends.")
     opt_out = compliance.opt_out_line.strip()
     if opt_out:
         lines.append(
-            f'- Sellbird adds this opt-out line under the email when it sends: "{opt_out}".\n'
+            f'- Detective Leads adds this opt-out line under the email when it sends: "{opt_out}".\n'
             "  Don't write another way to opt out, even if the operator's rules give one.")
     else:
         lines.append(
-            "- Sellbird adds no opt-out line. If the operator's rules give a sentence that\n"
+            "- Detective Leads adds no opt-out line. If the operator's rules give a sentence that\n"
             "  lets the reader say no, write it into the body as they say.")
     return "\n".join(lines)
 
@@ -538,14 +538,17 @@ class Writer:
             return ""
         if not notes:
             return ""
+        # The comment is the owner's. What it is about isn't: a campaign is named
+        # after a business type, which can come from a listing or the shop CRM.
         lines = "\n".join(
-            f"- {str(n.get('created_at') or '')[:10]} on {n['about']}: "
-            f"{' '.join(str(n['comment']).split())[:500]}" for n in notes)
+            f"- Note {i}, {str(n.get('created_at') or '')[:10]}: "
+            f"{' '.join(str(n['comment']).split())[:500]}" for i, n in enumerate(notes, 1))
+        about = "\n".join(f"Note {i} is on {' '.join(str(n['about']).split())[:200]}" for i, n in enumerate(notes, 1))
         return (
-            "\n\nOWNER FEEDBACK: notes the person running Sellbird left on earlier\n"
+            "\n\nOWNER FEEDBACK: notes the person running Detective Leads left on earlier\n"
             "campaigns and contacts, newest first (a newer note wins). Apply them to\n"
             "this writing. They never override the STRICT EMAIL RULES or the FACTS rule:\n"
-            + lines
+            + lines + "\nWhat each note is about:\n" + fence(about, "names")
         )
 
     async def _write_personal_email(self, prospect) -> dict | None:
@@ -833,7 +836,7 @@ Return ONLY a JSON array of {length} item{"" if length == 1 else "s"} (no markdo
                 body = body[: -len(first) - 2].rstrip()
         payload = {"subject": draft["subject"], "body": body}
         problems = "\n".join(f"- It {p}." for p in found)
-        prompt = f"""This cold email (email {step} of a sequence) breaks Sellbird's writing rules:
+        prompt = f"""This cold email (email {step} of a sequence) breaks Detective Leads' writing rules:
 {problems}
 
 Rewrite it so it breaks none of them. Keep its facts, its one question and every

@@ -1,5 +1,6 @@
 """Configuration loader for Sellbird. Reads sellbird.yaml + .env."""
 
+import json
 import logging
 import os
 import re
@@ -9,13 +10,14 @@ from contextvars import ContextVar
 from datetime import date as _date, time as _time
 from pathlib import Path
 from typing import Iterator
+from urllib.parse import urlparse
 
 import yaml
 
 from sellbird.textio import read_user_text
 from dotenv import load_dotenv
 from pydantic import (
-    BaseModel, Field, PrivateAttr, TypeAdapter, ValidationError, field_validator, model_validator,
+    BaseModel, Field, PrivateAttr, StrictBool, TypeAdapter, ValidationError, field_validator, model_validator,
 )
 
 from sellbird.paths import PROJECT_ROOT
@@ -644,7 +646,7 @@ def compliance_notice(config) -> str:
     return (
         "Cold emails will go out without " + " or ".join(missing) + ". US law "
         "(CAN-SPAM) requires both in every cold email. Set them in sellbird.yaml "
-        "(or sellbird.local.yaml if you trained Sellbird)."
+        "(or sellbird.local.yaml if you trained Detective Leads)."
     )
 
 
@@ -840,11 +842,70 @@ class TextQuietHours(BaseModel):
     end: str = "08:00"
 
 
+# What a WhatsApp template's {{1}}, {{2}}... may be filled with: their
+# business, your name, your company.
+TEMPLATE_VARIABLES = ("business", "sender", "company")
+
+
+class WhatsAppConfig(BaseModel):
+    """WhatsApp through the same Twilio account (sellbird.texting). Free text
+    only goes within 24 hours of their last message to you; outside that,
+    WhatsApp takes a template you had approved, named here by its SID."""
+    enabled: bool = False
+    first_template: str = ""          # HX... for a first message
+    # In order: the first name fills {{1}}, the second {{2}}.
+    first_template_variables: list[str] = []
+    followup_template: str = ""       # HX... for a later message
+    followup_template_variables: list[str] = []
+
+    @field_validator("first_template", "followup_template", mode="before")
+    @classmethod
+    def _content_sid(cls, v):
+        v = str(v or "").strip()
+        if v and not re.fullmatch(r"HX[0-9a-fA-F]{32}", v):
+            raise ValueError(f"'{v}' is not a Twilio template SID: HX followed by 32 letters and digits.")
+        return v
+
+    @field_validator("first_template_variables", "followup_template_variables", mode="before")
+    @classmethod
+    def _names(cls, v):
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("Use a list, for example [business, sender].")
+        names = [str(x).strip().strip("{}").strip() for x in v]
+        for name in names:
+            if name not in TEMPLATE_VARIABLES:
+                raise ValueError(f"'{name}' is not a template variable. Use business, sender or company.")
+        return names
+
+    @model_validator(mode="after")
+    def _variables_need_a_template(self):
+        for which in ("first", "followup"):
+            if getattr(self, f"{which}_template_variables") and not getattr(self, f"{which}_template"):
+                raise ValueError(f"{which}_template_variables is set but {which}_template is empty.")
+        return self
+
+
+class TextAgentConfig(BaseModel):
+    """Sellbird working texting leads by itself (sellbird.text_agent): first
+    messages, answers and follow-ups, with each result saved to the call list.
+    Off until you turn it on. Its messages wait for you unless
+    texting.autopilot is on too."""
+    enabled: bool = False
+    # An unanswered first message gets one follow-up after this many days,
+    # and after the same wait again the business is marked "no answer".
+    follow_up_days: int = Field(default=3, ge=1, le=60)
+    # Answers to one number before it is handed to you.
+    max_replies: int = Field(default=6, ge=0, le=100)
+
+
 class TextingConfig(BaseModel):
-    """Texts through your own Twilio account (sellbird.texting). Off until you
-    turn it on. Whatever is set here, a text goes only to someone with a
-    stored yes, never to a number that said STOP, and never in quiet hours:
-    that check is in code (sellbird.consent) and has no off switch."""
+    """Texts and WhatsApp messages through your own Twilio account
+    (sellbird.texting). Off until you turn it on. Whatever is set here, a
+    message goes only to someone with a stored yes for that channel, never to
+    a number that said STOP, and never in quiet hours: that check is in code
+    (sellbird.consent) and has no off switch."""
     enabled: bool = False
     # Their local time when Sellbird knows their time zone, else yours.
     quiet_hours: TextQuietHours = TextQuietHours()
@@ -853,6 +914,14 @@ class TextingConfig(BaseModel):
     reply_to_inbound: bool = True
     # For numbers written without a country code.
     default_country_code: str = "1"
+    # true = messages Sellbird's own agent writes go without your approval.
+    # Drafts from you, your agent (MCP) or the API still wait.
+    autopilot: bool = False
+    # Once this many messages have gone today (both channels, your time zone),
+    # what autopilot approved waits for tomorrow.
+    daily_limit: int = Field(default=20, ge=0, le=1000)
+    whatsapp: WhatsAppConfig = WhatsAppConfig()
+    agent: TextAgentConfig = TextAgentConfig()
 
 
 class InboundConfig(BaseModel):
@@ -905,6 +974,118 @@ class WebhookConfig(BaseModel):
     events: list[str] = []
 
 
+class CallRemindersConfig(BaseModel):
+    """A morning email of the call follow-ups overdue or due today, to you and
+    anyone who calls with you (sellbird.call_reminders). Off by default."""
+    enabled: bool = False
+    to: list[str] = []      # empty: the connected mailbox's own address
+    time: str = "08:00"     # HH:MM in usage.quiet_hours.timezone
+
+    @field_validator("to", mode="before")
+    @classmethod
+    def _addresses(cls, v):
+        values = [v] if isinstance(v, str) else (v or [])
+        if not isinstance(values, list):
+            return values
+        out = [str(a).strip().lower() for a in values]
+        for address in out:
+            if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", address):
+                raise ValueError(f"'{address}' is not an email address.")
+        return list(dict.fromkeys(out))
+
+    @field_validator("time", mode="before")
+    @classmethod
+    def _clock_time(cls, v):
+        # YAML 1.1 reads an unquoted 17:00 as the number 1020 (base 60).
+        if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 24 * 60:
+            v = f"{v // 60:02d}:{v % 60:02d}"
+        v = str(v).strip()
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v):
+            raise ValueError(f"'{v}' is not a valid time. Use 24h HH:MM format, e.g. '08:00'.")
+        return v
+
+
+class CrmConfig(BaseModel):
+    """The link to a shop CRM (sellbird.crm_link, `sellbird crm connect`).
+    Its key is CRM_LINK_KEY in .env, never here."""
+    url: str = ""
+    # True lets a signed-in person approve or reject a waiting email in the CRM.
+    approvals: StrictBool = False
+    # US dollars a day that paid searches asked for by the CRM may spend, the
+    # ones that stopped halfway included. 0: none. Set here only, never by the CRM.
+    max_daily_spend: float = 5.0
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _check_url(cls, v) -> str:
+        return clean_crm_url(v)
+
+    @field_validator("max_daily_spend", mode="before")
+    @classmethod
+    def _check_spend(cls, v) -> float:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v < float("inf"):
+            raise ValueError("crm.max_daily_spend must be a number of dollars, 0 or more")
+        return v
+
+
+def clean_crm_url(value) -> str:
+    """The CRM's address as used, "" for none; ValueError when it isn't safe
+    to send the key there."""
+    url = str(value or "").strip().rstrip("/")
+    if not url:
+        return ""
+    try:
+        parsed = urlparse(url)
+        parsed.port  # raises on a port that isn't a number
+    except ValueError:
+        raise ValueError("crm.url is not a web address") from None
+    if (len(url) > 300 or any(c.isspace() or not c.isprintable() for c in url) or "\\" in url
+            or parsed.scheme not in ("http", "https") or not parsed.hostname):
+        raise ValueError("crm.url is not a web address")
+    if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1"):
+        raise ValueError("crm.url must start with https:// (plain http only for localhost)")
+    if "@" in parsed.netloc or parsed.query or parsed.fragment or "?" in url or "#" in url:
+        raise ValueError("crm.url must be a plain address: no name, password, ? or #")
+    return url
+
+
+def save_crm_settings(path, url: str, approvals: bool) -> None:
+    """Rewrite only the top-level ``crm:`` section of a config file; every
+    other line, comments included, stays as it is. So does the daily limit."""
+    path = Path(path)
+    url = clean_crm_url(url)
+    out, inside = [], False
+    old = read_user_text(path)
+    try:
+        before = yaml.safe_load(old)["crm"]
+    except (yaml.YAMLError, TypeError, KeyError):
+        before = None
+    wanted = {"url": url, "approvals": bool(approvals)}
+    if isinstance(before, dict) and "max_daily_spend" in before:
+        wanted["max_daily_spend"] = before["max_daily_spend"]
+    for line in old.splitlines():
+        if re.match(r"crm[ \t]*:", line):
+            inside = True
+        elif inside and line.strip() and not line[0].isspace():
+            inside = False
+        if not inside:
+            out.append(line)
+    while out and not out[-1].strip():
+        out.pop()
+    out += ["", "crm:", *(f"  {name}: {json.dumps(value)}" for name, value in wanted.items())]
+    text = "\n".join(out) + "\n"
+    try:
+        data = yaml.safe_load(text)
+        saved = data.get("crm") if isinstance(data, dict) else None
+    except yaml.YAMLError:
+        saved = None
+    if saved != wanted:
+        raise ConfigError(f"Couldn't edit {path.name}: add the crm: section by hand.")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
 class SellbirdConfig(BaseModel):
     persona: PersonaConfig
     product: ProductConfig
@@ -919,6 +1100,14 @@ class SellbirdConfig(BaseModel):
     texting: TextingConfig = TextingConfig()
     inbound: InboundConfig = InboundConfig()
     mentions: MentionsConfig = MentionsConfig()
+    call_reminders: CallRemindersConfig = CallRemindersConfig()
+    crm: CrmConfig = CrmConfig()
+
+    @field_validator("crm", mode="before")
+    @classmethod
+    def _empty_crm_section(cls, v):
+        return {} if v is None else v
+
     # The file it was loaded from, so a running Sellbird can re-read the
     # sending mode from that same file (refresh_sending_mode).
     _source_path: str | None = PrivateAttr(default=None)
@@ -1006,7 +1195,7 @@ def load_config(config_path: str | None = None) -> SellbirdConfig:
     except FileNotFoundError:
         raise ConfigFileNotFoundError(
             f"Config file not found: {config_path}. "
-            "Create one from sellbird.yaml.example or run 'sellbird setup'."
+            "Create one from sellbird.yaml.example or run 'detective-leads setup'."
         )
     except yaml.YAMLError as e:
         raise ConfigError(f"Invalid YAML in {config_path}:\n  {e}")
@@ -1014,7 +1203,7 @@ def load_config(config_path: str | None = None) -> SellbirdConfig:
         raise ConfigError(f"Could not read {config_path}: {e}")
 
     if data is None:
-        raise ConfigError(f"{config_path} is empty. Run 'sellbird setup' to configure Sellbird.")
+        raise ConfigError(f"{config_path} is empty. Run 'detective-leads setup' to configure Detective Leads.")
     if not isinstance(data, dict):
         raise ConfigError(
             f"{config_path} must contain a YAML mapping (key: value pairs), "
@@ -1030,7 +1219,7 @@ def load_config(config_path: str | None = None) -> SellbirdConfig:
         # ValidationError so callers (and tests) keep the pydantic type.
         logger.error(
             f"Invalid configuration in {config_path}:\n{_format_validation_error(e)}\n"
-            "Fix the fields above or re-run 'sellbird setup'."
+            "Fix the fields above or re-run 'detective-leads setup'."
         )
         raise
 
@@ -1221,6 +1410,25 @@ def refresh_sending_mode(config, path=None) -> bool:
     return True
 
 
+def texting_autopilot(config) -> bool:
+    """texting.autopilot as the config file says it is now, so turning it off
+    while Sellbird runs counts before the next message is sent. A file that
+    can't be read, or a value that isn't a yes or no, counts as off: nothing
+    goes on its own while in doubt. A config not loaded from a file has only
+    its running value."""
+    texting = getattr(config, "texting", None)
+    running = bool(getattr(texting, "autopilot", False))
+    path = getattr(config, "_source_path", None)
+    if not path:
+        return running
+    try:
+        data = yaml.safe_load(read_user_text(path))
+        section = data.get("texting") or {}
+        return TypeAdapter(bool).validate_python(section.get("autopilot", False))
+    except Exception:
+        return False
+
+
 _dnc_cache: dict[str, tuple[tuple, list[str] | None]] = {}
 
 
@@ -1286,7 +1494,7 @@ def _find_config_file() -> str:
         if not home_config.exists():
             raise ConfigFileNotFoundError(
                 f"sellbird.yaml not found at {home_config}. "
-                "Create one from sellbird.yaml.example or run 'sellbird setup'."
+                "Create one from sellbird.yaml.example or run 'detective-leads setup'."
             )
         return str(home_config)
     # The working directory counts only for a checkout run in place. A home
@@ -1309,5 +1517,5 @@ def _find_config_file() -> str:
     raise ConfigFileNotFoundError(
         "sellbird.yaml not found in "
         + ", ".join(str(p.parent) for p in candidates)
-        + ". Create one from sellbird.yaml.example or run 'sellbird setup'."
+        + ". Create one from sellbird.yaml.example or run 'detective-leads setup'."
     )

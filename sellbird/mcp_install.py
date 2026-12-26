@@ -49,10 +49,10 @@ RESTART_DESKTOP = ("Quit Claude desktop completely (Cmd+Q on a Mac, File > Exit 
 REFUSE_NO_CLAUDE = ("Claude Code isn't installed here (no `claude` command "
                     "and no ~/.claude.json).")
 REFUSE_BAD_JSON = "~/.claude.json isn't valid JSON, so it was left alone."
-REFUSE_FOREIGN_CLAUDE = ("~/.claude.json already has a Sellbird server that this "
+REFUSE_FOREIGN_CLAUDE = ("~/.claude.json already has a Detective Leads server that this "
                          "command didn't add. Edit it yourself, or remove it and run this again.")
 REFUSE_BAD_TOML = "~/.codex/config.toml isn't valid TOML, so it was left alone."
-REFUSE_FOREIGN_CODEX = ("~/.codex/config.toml already has a Sellbird server that this "
+REFUSE_FOREIGN_CODEX = ("~/.codex/config.toml already has a Detective Leads server that this "
                         "command didn't add. Edit it yourself, or remove it and run this again.")
 VERIFY_FAILED = "The change didn't check out, so your original file was restored."
 NOT_TTY = "Nothing was changed. Re-run with --yes to apply."
@@ -61,13 +61,13 @@ CODEX_LABEL = "~/.codex/config.toml"
 DESKTOP_LABEL = "claude_desktop_config.json"
 REFUSE_NO_DESKTOP = "Claude desktop isn't installed here (no Claude settings folder)."
 REFUSE_BAD_DESKTOP_JSON = "Claude desktop's claude_desktop_config.json isn't valid JSON, so it was left alone."
-REFUSE_FOREIGN_DESKTOP = ("Claude desktop's claude_desktop_config.json already has a Sellbird server "
+REFUSE_FOREIGN_DESKTOP = ("Claude desktop's claude_desktop_config.json already has a Detective Leads server "
                           "that this command didn't add. Edit it yourself, or remove it and run this again.")
 
 
 def _symlink_refusal(label: str) -> str:
     return (f"{label} is a symlink, so it was left alone. Add the entry to the file it "
-            f"points to yourself (sellbird mcp install --print shows it).")
+            f"points to yourself (detective-leads mcp install --print shows it).")
 
 
 def _unreadable(label: str, err: OSError) -> str:
@@ -224,7 +224,7 @@ def plan_uninstall_claude(*, home: Path, which=shutil.which,
     current = doc.get("mcpServers", {}).get(SERVER_NAME)
     if current is None:
         return PlannedChange("claude", "none", path, "",
-                             "Sellbird isn't set up for Claude Code; nothing to remove.")
+                             "Detective Leads isn't set up for Claude Code; nothing to remove.")
     if not is_ours(current):
         return PlannedChange("claude", "refuse", path, "", REFUSE_FOREIGN_CLAUDE)
     if claude:
@@ -324,7 +324,7 @@ def plan_uninstall_claude_desktop(*, env: Mapping[str, str], home: Path,
     current = doc.get("mcpServers", {}).get(SERVER_NAME)
     if current is None:
         return PlannedChange("claude_desktop", "none", path, "",
-                             "Sellbird isn't set up for Claude desktop; nothing to remove.")
+                             "Detective Leads isn't set up for Claude desktop; nothing to remove.")
     if not is_ours(current):
         return PlannedChange("claude_desktop", "refuse", path, "", REFUSE_FOREIGN_DESKTOP)
     return PlannedChange("claude_desktop", "remove", path, _claude_entry_preview(current, None),
@@ -429,7 +429,7 @@ def plan_uninstall_codex(*, env: Mapping[str, str], home: Path) -> PlannedChange
         return PlannedChange("codex", "refuse", path, "", refusal)
     if (doc.get("mcp_servers") or {}).get(SERVER_NAME) is None:
         return PlannedChange("codex", "none", path, "",
-                             "Sellbird isn't set up for Codex; nothing to remove.")
+                             "Detective Leads isn't set up for Codex; nothing to remove.")
     block = _our_block(text or "")
     if block is None:
         return PlannedChange("codex", "refuse", path, "", REFUSE_FOREIGN_CODEX)
@@ -657,9 +657,9 @@ def _apply_cli(change: PlannedChange, runner, now: datetime, *, expect_absent: b
             _run_cli(_claude_cli_argv(change.argv[0], "add", json.loads(change.old_json)),
                      runner)
         except InstallError:
-            raise InstallError("The old Sellbird entry was removed and the new one "
+            raise InstallError("The old Detective Leads entry was removed and the new one "
                                f"couldn't be added ({add_failed})." + _kept_at(backup))
-        raise InstallError(f"{add_failed}. Your previous Sellbird entry was put back.")
+        raise InstallError(f"{add_failed}. Your previous Detective Leads entry was put back.")
     doc, refusal = _read_claude(change.path)
     entry = (doc or {}).get("mcpServers", {}).get(SERVER_NAME)
     # An unreadable file afterwards proves nothing, even for a remove.
@@ -676,8 +676,8 @@ def apply_change(change: PlannedChange, *, runner=subprocess.run, now: datetime)
     if change.action == "none":
         return change.reason or f"Already set up for {name}."
     removing = change.action == "remove" or (change.argv[2:3] == ("remove",))
-    done = (f"Removed Sellbird from {name}." if removing
-            else f"Added Sellbird to {name}.")
+    done = (f"Removed Detective Leads from {name}." if removing
+            else f"Added Detective Leads to {name}.")
     if change.action == "cli":
         _apply_cli(change, runner, now, expect_absent=removing)
         return f"{done} Start a new Claude Code session to use it."
@@ -740,10 +740,10 @@ def run_command(action: str, client: str | None, *, print_only: bool = False,
         change = plan(env=env, home=home)
 
     if client is None and _codex_detected(which, env, home):
-        verb = "add Sellbird to it too" if action == "install" else \
-            "remove Sellbird from it too"
-        hint = (f"Codex found. To {verb}, run: sellbird mcp {action} codex "
-                "(or sellbird connect for every agent here)")
+        verb = "add Detective Leads to it too" if action == "install" else \
+            "remove Detective Leads from it too"
+        hint = (f"Codex found. To {verb}, run: detective-leads mcp {action} codex "
+                "(or detective-leads connect for every agent here)")
     else:
         hint = ""
 

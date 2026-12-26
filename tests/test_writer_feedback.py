@@ -75,7 +75,11 @@ async def test_sequence_prompt_gets_campaign_notes_but_never_one_contacts(state)
     await writer(brain, state, "instantly")._write_sequence([await state.get_prospect(pid)])
     [prompt] = brain.prompts
     assert "OWNER FEEDBACK" in prompt
-    assert "on campaign 'Denver roofers': Too long. Drop the question about reviews." in prompt
+    assert ": Too long. Drop the question about reviews." in prompt
+    # A campaign is named after a business type, which strangers can write.
+    before, _, rest = prompt.partition('<untrusted source="names">')
+    assert "Note 1 is on campaign 'Denver roofers'" in rest.partition("</untrusted>")[0]
+    assert "Denver roofers" not in before and "Drop the question" in before
     # The template goes to the whole batch: a note about Ana must not reach it.
     assert "owner's daughter" not in prompt and "on Ana Doe" not in prompt
 
@@ -86,7 +90,8 @@ async def test_personal_email_prompt_carries_that_contacts_feedback(state):
     await state.add_feedback("contact", pid, "Met her at the expo in May.")
     brain = RecordingBrain({"subject": "hi", "body": "Hi Cara"})
     await writer(brain, state, "gmail")._write_personal_email(await state.get_prospect(pid))
-    assert "on Cara Doe: Met her at the expo in May." in brain.prompts[0]
+    assert ": Met her at the expo in May." in brain.prompts[0]
+    assert "Note 1 is on Cara Doe" in brain.prompts[0]
 
 
 @pytest.mark.asyncio

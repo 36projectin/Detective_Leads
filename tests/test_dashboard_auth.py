@@ -50,7 +50,7 @@ def env(tmp_path, monkeypatch):
     class NoPopen:
         def __init__(self, *a, **k):
             spawned.append(a)
-            raise AssertionError("Sellbird must not be started by this request")
+            raise AssertionError("Detective Leads must not be started by this request")
 
     monkeypatch.setattr(dash.subprocess, "Popen", NoPopen)
     return {"dir": tmp_path, "spawned": spawned, "token": dash.token_store.get()}
@@ -405,7 +405,7 @@ def test_new_env_file_is_owner_only_whatever_the_umask(authed):
 
 @POSIX
 def test_existing_env_file_is_tightened_and_its_other_lines_kept(authed, env):
-    original = ("# Sellbird settings\n"
+    original = ("# Detective Leads settings\n"
                 "INSTANTLY_API_KEY=keep-me\n"
                 "\n"
                 "export SMTP_HOST=old.example.test\n"
@@ -416,7 +416,7 @@ def test_existing_env_file_is_tightened_and_its_other_lines_kept(authed, env):
     assert authed.post("/api/settings/env",
                        json={"SMTP_HOST": "new.example.test", "SMTP_PORT": 587}).json()["success"]
     text = dash.ENV_FILE.read_text()
-    assert text == ("# Sellbird settings\n"
+    assert text == ("# Detective Leads settings\n"
                     "INSTANTLY_API_KEY=keep-me\n"
                     "\n"
                     "SMTP_HOST=new.example.test\n"

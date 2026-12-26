@@ -69,8 +69,7 @@ QUERY = "[out:json][timeout:10];node(1);out;"
 # so asking is cheap: a few cafes in downtown Denver, 1km radius.
 COVERAGE = ("[out:json][timeout:25];"
             "node[amenity=cafe](around:1000,39.7392,-104.9903);out count;")
-HEADERS = {"User-Agent": "Sellbird/0.1 diagnostics (one-off mirror probe; "
-                         "github.com/ethanplusai/sellbird)"}
+HEADERS = {"User-Agent": "DetectiveLeads/0.1 diagnostics (one-off mirror probe)"}
 
 
 def resolve(host):
