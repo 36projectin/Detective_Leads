@@ -16,6 +16,11 @@ minor versions can still change behaviour.
   off until you say yes. See `docs/crm-link.md`. The command also answers to
   `detective-leads`.
 
+- **The free map knows more kinds of business.** Hotels, guest houses, furniture
+  and electronics shops, interior designers, architects, estate agents, schools,
+  colleges, hospitals, clinics, gyms and event halls, in English. A search from
+  the CRM for a kind it doesn't know is answered at once, with some it does.
+
 - **The texting agent, off by default.** With `texting.agent.enabled`, Sellbird
   sends first messages to opted-in businesses on the call list, answers their
   replies, follows up, and saves status, notes and follow-up dates itself. It

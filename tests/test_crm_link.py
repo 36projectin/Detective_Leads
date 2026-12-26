@@ -829,6 +829,28 @@ async def test_bad_search_input(world, fake, change):
     assert world.crm.updates("s1")[-1]["status"] == "failed" and not fake.calls
 
 
+async def test_the_free_map_says_at_once_what_it_does_not_know(world, fake, monkeypatch):
+    asked = []
+
+    async def no_lookup(state, queries):
+        return queries
+    monkeypatch.setattr(discover, "resolve_coordinates", no_lookup)
+
+    async def fetch(self, client, env, query):
+        asked.append(query.term)
+        raise RuntimeError("Every public Overpass mirror is unavailable or throttling right now.")
+    monkeypatch.setattr(discover.OpenStreetMap, "fetch", fetch)
+    search = {"where": "Shelbyville, IL", "source": "osm", "limit": 5}
+    world.crm.give("e1", "search.estimate", what="B2B SaaS", **search)
+    await sync(world, 2)
+    update = world.crm.updates("e1")[-1]
+    assert (update["status"], update["note"]) == ("failed", crm_link.NOT_ON_THE_MAP) and not asked
+    world.crm.give("s1", "search.run", what="hotel", **search, max_spend=0)
+    await sync(world, 3)
+    update = world.crm.updates("s1")[-1]
+    assert (update["status"], update["note"]) == ("failed", crm_link.MAP_BUSY) and asked == ["hotel"]
+
+
 async def test_unknown_work(world):
     world.crm.give("u1", "disk.format")
     world.crm.work.append({"id": "bad id\n", "type": "contact.block"})

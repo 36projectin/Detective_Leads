@@ -1760,6 +1760,17 @@ async def test_osm_maps_spanish_business_terms():
     assert provider._tags("mayor's office") == []
 
 
+@pytest.mark.parametrize("term,tag", [
+    ("Hotels", "tourism=hotel"), ("budget hostel", "tourism=hostel"), ("furniture shop", "shop=furniture"),
+    ("electronics store", "shop=electronics"), ("electrician", "craft=electrician"),
+    ("interior designer", "craft=interior_decorator"), ("driving school", "amenity=driving_school"),
+    ("schools", "amenity=school"), ("animal hospital", "amenity=veterinary"),
+    ("private hospital", "amenity=hospital"), ("dental clinic", "amenity=dentist"),
+    ("clínica dental", "amenity=clinic")])
+def test_kinds_of_business_a_furniture_or_appliance_shop_sells_to(term, tag):
+    assert D.OpenStreetMap()._tags(term)[0] == tag
+
+
 @pytest.mark.asyncio
 async def test_osm_maps_food_and_drink_terms():
     provider = D.OpenStreetMap()

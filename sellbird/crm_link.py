@@ -81,6 +81,9 @@ RESULT_STATUS = {
     "do_not_contact": call_list.DO_NOT_CONTACT,
 }
 CONNECT_AGAIN = "The CRM didn't accept the key. Run `detective-leads crm connect` again."
+NOT_ON_THE_MAP = ("The free map doesn't know that kind of business. Try one it knows, such as hotel, restaurant, "
+                  "hospital, school, architect or real estate, or choose another source.")
+MAP_BUSY = "The free map is busy. Try again in a few minutes."
 ADDRESS_CHANGED = "The CRM address in the config changed. Run `detective-leads crm connect URL` again."
 
 
@@ -631,6 +634,8 @@ class CrmLink:
             return None, "Detective Leads has no such source."
         if type(limit) is not int or not 1 <= limit <= 200:
             return None, "The number of leads must be from 1 to 200."
+        if source == "osm" and not discover.OpenStreetMap()._tags(what):
+            return None, NOT_ON_THE_MAP
         places = [p.strip() for p in where.split(";") if p.strip()][:5]
         if not places:
             return None, "Say where to look."
@@ -748,7 +753,8 @@ class CrmLink:
                 "no confirmed signals": "Confirm signals in Detective Leads first (Set up, Signals).",
                 "paused": "Searching is paused in Detective Leads.",
                 "budget reached": "Stopped at the spending limit.",
-                "": "Some searches failed. See Detective Leads' log." if report.errors else "",
+                "": "" if not report.errors else MAP_BUSY if any("Overpass mirror" in e for e in report.errors)
+                    else "Some searches failed. See Detective Leads' log.",
             }.get(report.stopped, "The source stopped early. See Detective Leads' log.")
             if failed and not note:
                 note = "The search failed. See Detective Leads' log."
