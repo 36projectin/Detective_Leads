@@ -1228,14 +1228,21 @@ def cmd_crm(args):
     from sellbird.config import (
         _find_config_file, clean_crm_url, load_config, save_crm_settings,
     )
-    from sellbird.dashboard import ENV_FILE, _write_env_file
+    from sellbird.paths import PROJECT_ROOT
     from sellbird.pidfile import loop_lock_held
     from sellbird.state import StateManager
+
+    env_file = PROJECT_ROOT / ".env"
+
+    def save_key(key: str) -> None:
+        # Here, so that syncing works without the dashboard's packages (scripts/build-portable.sh).
+        from sellbird.dashboard import _write_env_file
+        _write_env_file({crm_link.KEY_ENV: key})
 
     async def _run() -> int:
         state = StateManager()
         await state.init_db()
-        link = crm_link.CrmLink(state, env_file=ENV_FILE)
+        link = crm_link.CrmLink(state, env_file=env_file)
         path = _find_config_file()
 
         if args.crm_action == "connect":
@@ -1278,7 +1285,7 @@ def cmd_crm(args):
                 approvals = False
                 print()
             save_crm_settings(path, url, approvals)
-            _write_env_file({crm_link.KEY_ENV: key})
+            save_key(key)
             await state.crm_reset()
             await state.set_setting(crm_link.CONNECTED_TO, url)     # kept after disconnecting
             # The CRM sends its never-contact list again.
@@ -1297,8 +1304,8 @@ def cmd_crm(args):
 
         if args.crm_action == "disconnect":
             save_crm_settings(path, "", False)
-            if crm_link.read_key(ENV_FILE):
-                _write_env_file({crm_link.KEY_ENV: ""})
+            if crm_link.read_key(env_file):
+                save_key("")
             await state.crm_reset()
             print("\n  Disconnected. Also disconnect it in the CRM, so the old key stops working.\n")
             return 0

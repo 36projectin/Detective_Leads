@@ -92,6 +92,19 @@ def anyio_backend():
     return "asyncio"
 
 
+@pytest.fixture(autouse=True)
+def sites(monkeypatch):
+    """The websites there are, by address. No network."""
+    pages = {}
+
+    def answer(request):
+        page = pages.get(str(request.url).rstrip("/"))
+        return httpx.Response(404) if page is None else httpx.Response(200, text=page)
+    monkeypatch.setattr(crm_link, "public_http_client",
+                        lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(answer), **kw))
+    return pages
+
+
 @pytest.fixture
 async def world(tmp_path):
     config = tmp_path / "sellbird.yaml"
@@ -843,6 +856,56 @@ async def test_found_counts_only_those_that_can_be_reached(world, fake, monkeypa
     assert len({m["data"]["ref"] for m in world.crm.messages("lead.upsert")}) == 2
 
 
+async def _finds(world, fake, monkeypatch, *found):
+    async def fetch(client, env, query):
+        return [discover.Business(name=f"Hotel {i}", phone=phone, domain=domain, location=query.location,
+                                  category=query.term, provider="fake", external_id=f"fake:{i}")
+                for i, (phone, domain) in enumerate(found)]
+    monkeypatch.setattr(fake, "fetch", fetch)
+    world.crm.give("s1", "search.run", **SEARCH, max_spend=0)
+    await sync(world, 3)
+    return world.crm.updates("s1")[-1], {m["data"]["name"]: m["data"] for m in world.crm.messages("lead.upsert")}
+
+
+async def test_a_search_reads_the_websites_it_finds(world, fake, sites, monkeypatch):
+    listed, _ = await person(world.state, email="sam@other.example", name="Not In This Search", phone="")
+    sites["https://hotel.example"] = ('<title>Rooms by the river</title><a href="tel:+13035550144">Call</a> '
+                                      '<a href="mailto:info@hotel.example">Mail</a>')
+    sites["https://other.example"] = '<a href="tel:+13035550199">Call</a>'
+    final, leads = await _finds(world, fake, monkeypatch, ("", "hotel.example"), ("", "closed.example"))
+    assert (final["status"], final["found"]) == ("done", 2)
+    assert (leads["Hotel 0"]["phone"], leads["Hotel 0"]["email"]) == ("+13035550144", "info@hotel.example")
+    assert leads["Hotel 0"]["about"].startswith("Rooms by the river") and "about" not in leads["Hotel 1"]
+    assert leads["Hotel 1"]["phone"] == "" and leads["Not In This Search"]["phone"] == ""
+    assert len(await world.state.crm_rows("SELECT id FROM prospects")) == 1         # nobody new to write to
+
+
+async def test_a_mobile_comes_before_a_landline(world, fake, sites, monkeypatch):
+    sites["https://hotel.example"] = '<a href="tel:+919000000101">Mobile</a>'
+    said = yaml.safe_load(world.config_path.read_text(encoding="utf-8"))
+    world.config_path.write_text(yaml.safe_dump(said | {"texting": {"default_country_code": "91"}}), encoding="utf-8")
+    _, leads = await _finds(world, fake, monkeypatch, ("+917714000000", "hotel.example"))
+    assert (leads["Hotel 0"]["phone"], leads["Hotel 0"]["other_phones"]) == ("+919000000101", ["+917714000000"])
+
+
+@pytest.mark.parametrize("slow", (True, False))
+async def test_websites_that_cannot_be_read_do_not_fail_the_search(world, fake, monkeypatch, slow):
+    async def broken(*a, **kw):
+        if slow:
+            await asyncio.sleep(30)
+        raise RuntimeError("cut off")
+    monkeypatch.setattr(crm_link, "SITES_SECONDS", 0.05)
+    monkeypatch.setattr(crm_link.site_contacts, "read_sites", broken)
+    final, leads = await _finds(world, fake, monkeypatch, ("+13035550133", "hotel.example"))
+    assert (final["status"], final["found"], len(leads)) == ("done", 1, 1)
+
+
+async def test_a_crm_on_this_computer_is_asked_often(world):
+    assert world.link.interval() == crm_link.IDLE_SECONDS
+    write_config(world.config_path, url="http://127.0.0.1:3737")
+    assert world.link.interval() == crm_link.SAME_COMPUTER_SECONDS
+
+
 async def test_the_free_map_says_at_once_what_it_does_not_know(world, fake, monkeypatch):
     asked = []
 
@@ -1057,6 +1120,7 @@ def test_cli_connect_status_disconnect(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sellbird.config._find_config_file", lambda: str(config))
     monkeypatch.setattr(crm_link, "_find_config_file", lambda: str(config))
     monkeypatch.setattr(dash, "ENV_FILE", env)
+    monkeypatch.setattr("sellbird.paths.PROJECT_ROOT", tmp_path)
     monkeypatch.setattr("sellbird.state.DB_PATH", tmp_path / "data" / "s.db")
     monkeypatch.delenv("CRM_LINK_KEY", raising=False)
     crm = Crm()

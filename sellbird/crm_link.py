@@ -39,7 +39,7 @@ import httpx
 import pytz
 from dotenv import dotenv_values
 
-from sellbird import call_list
+from sellbird import call_list, site_contacts
 from sellbird.collectors import discover
 from sellbird.config import (
     _find_config_file, clean_crm_url, live_do_not_contact, load_config, load_env, operator_timezone,
@@ -48,6 +48,7 @@ from sellbird.consent import normalise_phone
 from sellbird.gate import do_not_contact_match
 from sellbird.paths import PROJECT_ROOT
 from sellbird.pidfile import hold_loop_lock, release_loop_lock
+from sellbird.public_http import public_http_client
 from sellbird.state import HELD_FOR_REVIEW
 
 logger = logging.getLogger("sellbird.crm_link")
@@ -63,6 +64,8 @@ MAX_WORK = 100
 BODY_MAX = 20_000              # a longer draft is shown cut and can't be approved
 BACKOFF = (60, 300, 900, 3600)
 IDLE_SECONDS, BUSY_SECONDS = 60, 10
+SAME_COMPUTER_SECONDS = 3            # a CRM on this computer: asking it costs nothing
+SITES_SECONDS = 90                   # the longest a search waits for the websites it found
 REQUEST_SECONDS = 60
 _WORK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 _EMAIL = re.compile(r"[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+")
@@ -390,6 +393,8 @@ class CrmLink:
     def interval(self) -> int:
         if self.more:
             return 0
+        if urlparse(self.settings()[0].crm.url).hostname in ("localhost", "127.0.0.1"):
+            return SAME_COMPUTER_SECONDS
         return BUSY_SECONDS if self._busy or self.tasks else IDLE_SECONDS
 
     # ── What to send ──
@@ -423,6 +428,7 @@ class CrmLink:
         found = {r["company_id"]: r for r in await state.crm_rows(
             "SELECT f.company_id, f.work_id, w.data_json FROM crm_found f "
             "LEFT JOIN crm_work w ON w.id = f.work_id")}
+        about = {r["company_id"]: r["about"] for r in await state.crm_rows("SELECT * FROM crm_about")}
         blocked_phones = await state.blocked_phones()
 
         leads = []
@@ -434,6 +440,8 @@ class CrmLink:
             phones += [company.phone] if company else []
             phones += [p["phone"] for p in persons]
             phones = list(dict.fromkeys(n for n in (normalise_phone(v, country) for v in phones) if n))
+            likely = call_list._whatsapp_number(phones)         # a mobile before a landline
+            phones.sort(key=lambda n: n != likely)
             listed = [c["value"] for c in contacts if c["kind"] == "email"]
             own = [p["email"] for p in persons if p["email"]]
             emails = list(dict.fromkeys(e.strip().lower() for e in [*listed, *own]))
@@ -487,7 +495,8 @@ class CrmLink:
                 "score": max(0, min(100, int(score))) if score is not None else None,
                 "reason": _line(reason, 500),
                 "source": _line(company.source if company and company.source else first.get("lead_source"), 100),
-                "work_id": search["work_id"] if search else ""})
+                "work_id": search["work_id"] if search else "",
+                **({"about": about[company.id]} if company and company.id in about else {})})
 
         await self._collect_blocks(queue, calls, published, dnc, country)
         known = {key for kind, key in sent if kind == "lead.upsert"}
@@ -764,6 +773,7 @@ class CrmLink:
                     max_spend=float(data["max_spend"]))
                 if not report.queries_ran:         # it stopped before asking anyone: nothing spent
                     await self.state.crm_write("UPDATE crm_work SET paid_at = '' WHERE id = ?", (wid,))
+            await self._read_sites(recording.ids)
             unlisted = await recording.unlisted()
             found = report.new_companies + report.known_companies - unlisted
             failed = report.queries_succeeded == 0
@@ -786,6 +796,25 @@ class CrmLink:
             logger.warning(f"CRM link: a search failed: {type(e).__name__}")
             await self._report(wid, "failed", "The search failed. See Detective Leads' log.",
                                estimate=estimate)
+
+    async def _read_sites(self, ids: set[str]) -> None:
+        """The phones and emails on the websites of the businesses a search
+        found, so there is a number to call or message, and what each site says
+        about the business. Free, and only a help: what goes wrong here doesn't
+        fail the search."""
+        about: dict[str, str] = {}
+        found = [self.state._company_from_row(r) for r in await self.state.crm_rows("SELECT * FROM companies")
+                 if r["id"] in ids]
+        try:
+            async with public_http_client(timeout=15, headers={"User-Agent": site_contacts.USER_AGENT}) as client:
+                await asyncio.wait_for(site_contacts.read_sites(
+                    self.state, client, self.settings()[0].texting.default_country_code, companies=found,
+                    about=about), SITES_SECONDS)
+        except Exception as e:
+            logger.warning(f"CRM link: not every website was read: {type(e).__name__}")
+        for company_id, said in about.items():
+            await self.state.crm_write("INSERT INTO crm_about VALUES (?, ?) ON CONFLICT (company_id) "
+                                       "DO UPDATE SET about = excluded.about", (company_id, said))
 
     async def recover(self) -> None:
         """Call once, holding the lock. Work a stopped Sellbird left unfinished

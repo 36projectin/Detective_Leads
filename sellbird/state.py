@@ -757,6 +757,10 @@ MIGRATIONS: list[str] = [
       rev INTEGER NOT NULL, PRIMARY KEY (type, key));
     CREATE TABLE IF NOT EXISTS crm_found (company_id TEXT PRIMARY KEY, work_id TEXT NOT NULL);
     """,
+    # What a found business's home page says about it, sent to the CRM with it.
+    """
+    CREATE TABLE IF NOT EXISTS crm_about (company_id TEXT PRIMARY KEY, about TEXT NOT NULL);
+    """,
 ]
 
 # The deal on a person (set_deal) and the agent's request log.

@@ -23,6 +23,7 @@ from sellbird.state import FREE_MAIL_DOMAINS, _utcnow
 MAX_PAGES = 3
 PAUSE_SECONDS = 1.0
 SITES_AT_ONCE = 5
+ABOUT_LENGTH = 1500
 
 _CONTACT_PAGE = re.compile(r"contact|reach-?us|quote|enquir|inquir|about", re.I)
 _NOT_A_PAGE = re.compile(r"\.(?:css|js|png|jpe?g|svg|pdf|webp|ico)(?:\?|$)|/wp-(?:content|json|includes)/|/feed/?$", re.I)
@@ -54,6 +55,7 @@ class SiteContacts:
     emails: dict[str, str] = field(default_factory=dict)
     reason_code: str = ""       # a key of REASONS, or "" when a chatbot is there
     text: str = ""
+    about: str = ""            # what its home page says it is, for someone deciding whom to call
 
 
 def phones_on_page(html: str, country: str) -> list[str]:
@@ -81,6 +83,18 @@ def phones_on_page(html: str, country: str) -> list[str]:
 
 def _text(html: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", htmllib.unescape(_strip_code(html))))
+
+
+def about_page(html: str) -> str:
+    """A home page's title, its description and its first words."""
+    title = re.search(r"(?is)<title\b[^>]*>(.*?)</title>", html)
+    said = [title.group(1)] if title else []
+    for tag in re.findall(r"(?i)<meta\b[^>]*>", html):
+        if re.search(r"""(?i)\b(?:name|property)\s*=\s*["']?(?:og:)?description\b""", tag):
+            said += [m[1] for m in re.findall(r"""(?is)\bcontent\s*=\s*(["'])(.*?)\1""", tag)]
+    said = [_text(s).strip() for s in said]
+    body = _text(re.sub(r"(?is)<(head|style|nav|noscript)\b.*?</\1>", " ", html)).strip()
+    return "\n".join(dict.fromkeys(s for s in (*said, body) if s))[:ABOUT_LENGTH]
 
 
 def _has_enquiry_form(html: str) -> bool:
@@ -124,7 +138,7 @@ async def read_site(client: httpx.AsyncClient, website: str, name: str, country:
         if page.status_code == 200:
             pages.append((url, page.text))
 
-    out = SiteContacts()
+    out = SiteContacts(about=about_page(home.text))
     brand = next(iter(re.findall(r"[a-z0-9]{4,}", name.lower())), "")
     # Someone's own mailbox, or the web designer's: used when it's all there is.
     others: dict[str, str] = {}
@@ -149,11 +163,16 @@ async def read_site(client: httpx.AsyncClient, website: str, name: str, country:
     return out
 
 
-async def read_sites(state, client, country: str, check, only_new: bool = True) -> tuple[int, list[str]]:
-    """Read the website of every business added with `calls add`, record its
-    contacts and why to call, and add its general address as someone to write
-    to. ``check(email)`` grades that address. Returns (sites read, problems)."""
-    calls, companies = await state.get_calls(), await state.listed_companies()
+async def read_sites(state, client, country: str, check=None, only_new: bool = True,
+                     companies: list | None = None, about: dict | None = None) -> tuple[int, list[str]]:
+    """Read the website of every business added with `calls add`, or of
+    ``companies``, record its contacts and why to call, and add its general
+    address as someone to write to. ``check(email)`` grades that address; without
+    it nobody is added. ``about`` is filled with what each home page says, by
+    company id. Returns (sites read, problems)."""
+    calls = await state.get_calls()
+    if companies is None:
+        companies = await state.listed_companies()
     gate = asyncio.Semaphore(SITES_AT_ONCE)
     problems: list[str] = []
 
@@ -172,10 +191,12 @@ async def read_sites(state, client, country: str, check, only_new: bool = True) 
         if calls.get(company.id, {}).get("reason_code") != "noted":
             fields |= {"reason": REASONS.get(site.reason_code, ""), "reason_code": site.reason_code}
         await state.set_call(company.id, **fields)
+        if about is not None and site.about:
+            about[company.id] = site.about
         area = company.location.split(",")[0].strip()
         if area and area.lower() not in site.text.lower():
             problems.append(f"{company.name}: its website does not mention {area}; check the area")
-        email = general_address(list(site.emails), company.domain, company.name)
+        email = check and general_address(list(site.emails), company.domain, company.name)
         if email and not await state.get_contacts_for_company(company.id):
             status = await check(email)
             await state.add_prospect(Prospect(

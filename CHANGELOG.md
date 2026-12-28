@@ -16,6 +16,13 @@ minor versions can still change behaviour.
   off until you say yes. See `docs/crm-link.md`. The command also answers to
   `detective-leads`.
 
+- **A search from the CRM reads the websites it finds.** The phone numbers and
+  emails a business publishes on its own site go to the CRM with it, a mobile
+  before a landline, so there is a number to call or message on WhatsApp. The
+  first words of its home page go too, so the CRM can tell what it does. It adds
+  nobody to write to. A CRM on the same computer is asked for work every
+  three seconds instead of every minute.
+
 - **The free map knows more kinds of business.** Hotels, guest houses, furniture
   and electronics shops, interior designers, architects, estate agents, schools,
   colleges, hospitals, clinics, gyms and event halls, in English. A search from

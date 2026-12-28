@@ -154,3 +154,12 @@ def test_a_site_that_fails_is_reported_and_tried_again(state):
     done, problems = run(site_contacts.read_sites(state, client({}), "91", _verified))
     assert done == 0 and problems[0].startswith("Acme: website not read")
     assert run(site_contacts.read_sites(state, client({"/": HOME}), "91", _verified))[0] == 1
+
+
+def test_what_a_home_page_says_it_is():
+    page = ("<html><head><title>Example Inn &amp; Suites</title><meta name='description' content=\"The city's quiet hotel\">"
+            "<meta property=\"og:description\" content=\"The city's quiet hotel\"><style>p{}</style></head>"
+            "<body><nav>Home Rooms</nav><script>var x</script><p>Forty   rooms near the station.</p></body></html>")
+    assert site_contacts.about_page(page) == "Example Inn & Suites\nThe city's quiet hotel\nForty rooms near the station."
+    assert site_contacts.about_page("") == ""
+    assert len(site_contacts.about_page("<p>" + "word " * 2000)) == site_contacts.ABOUT_LENGTH

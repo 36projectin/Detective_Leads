@@ -74,7 +74,7 @@ leaves your computer: not your keys, mailboxes or settings.
 | Request | What Detective Leads does |
 |---|---|
 | Cost of a search | Works it out, spends nothing |
-| Run a search | Runs it only within the limit given. Your saved config isn't changed. A paid one needs its cost worked out first, a yes that hasn't run out, and room in `max_daily_spend` |
+| Run a search | Runs it only within the limit given, then reads the websites of the businesses it found for a phone number and email (free, up to three pages each). The first words of the home page go with the lead as `about`. Your saved config isn't changed. A paid one needs its cost worked out first, a yes that hasn't run out, and room in `max_daily_spend` |
 | Approve or reject an email | Only with `approvals: true`, only the exact text shown, never a held one |
 | Never contact this number or address | Adds it and cancels what is queued |
 | A call result, or "they bought" | Records it on the call list and stops follow-ups where it should |
